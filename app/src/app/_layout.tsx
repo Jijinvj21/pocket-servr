@@ -50,7 +50,7 @@ function Root() {
       <StatusBar style={dark ? 'light' : 'dark'} />
       <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: colors.background } }}>
         {/* Client: browsing another phone */}
-        <Stack.Protected guard={client}>
+        <Stack.Protected guard={client} redirectTo={hosting ? '/host' : '/start'}>
           <Stack.Screen name="(tabs)" />
           <Stack.Screen name="player/[id]" options={{ orientation: 'all' }} />
           <Stack.Screen name="viewer" options={{ presentation: 'fullScreenModal' }} />
@@ -61,11 +61,11 @@ function Root() {
           <Stack.Screen name="search" />
         </Stack.Protected>
         {/* Host: this phone shares its files */}
-        <Stack.Protected guard={hosting}>
+        <Stack.Protected guard={hosting} redirectTo={client ? '/' : '/start'}>
           <Stack.Screen name="host" />
         </Stack.Protected>
         {/* Choose Host or Join */}
-        <Stack.Protected guard={!client && !hosting}>
+        <Stack.Protected guard={!client && !hosting} redirectTo={hosting ? '/host' : '/'}>
           <Stack.Screen name="start" />
           <Stack.Screen name="scan" options={{ presentation: 'fullScreenModal' }} />
         </Stack.Protected>

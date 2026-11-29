@@ -47,7 +47,7 @@ export default function Scan() {
       )}
       <View style={[styles.frame, { top: insets.top + 120 }]} pointerEvents="none" accessibilityElementsHidden />
       <Glass radius={0} style={[styles.top, { paddingTop: insets.top + space.xs }]}>
-        <IconButton icon={X} label="Close scanner" color="#FAFAFA" onPress={() => router.back()} />
+        <IconButton icon={X} label="Close scanner" color="#FAFAFA" onPress={() => (router.canGoBack() ? router.back() : router.replace('/start'))} />
         <AppText variant="bodyStrong" color="#FAFAFA">Scan to join</AppText>
       </Glass>
       <Glass radius={radius.md} style={[styles.hint, { bottom: insets.bottom + space.xl }]}>
