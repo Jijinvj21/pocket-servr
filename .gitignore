@@ -1,0 +1,13 @@
+node_modules/
+dist/
+web/dist/
+.expo/
+*.log
+.DS_Store
+# native projects are generated in CI by `expo prebuild`
+app/android/
+app/ios/
+# never commit secrets or keys
+*.keystore
+*.jks
+.env*

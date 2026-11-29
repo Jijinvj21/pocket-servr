@@ -1,0 +1,57 @@
+#!/data/data/com.termux/files/usr/bin/node
+// pms - manage Pocket Media Server from the Termux terminal (talks to the local admin socket).
+import http from 'node:http';
+import os from 'node:os';
+import path from 'node:path';
+import { spawnSync } from 'node:child_process';
+
+const SOCK = path.join(os.homedir(), '.local/share/pms/admin.sock');
+const LOG = '/data/data/com.termux/files/usr/var/log/sv/pms/current';
+const [cmd = 'help', arg] = process.argv.slice(2);
+
+const call = (p, method = 'GET', body) => new Promise((resolve, reject) => {
+  const req = http.request({ socketPath: SOCK, path: p, method }, (res) => {
+    let b = '';
+    res.on('data', (d) => (b += d));
+    res.on('end', () => resolve(JSON.parse(b)));
+  });
+  req.on('error', () => reject(new Error('Server is not running. Start it with: sv up pms')));
+  req.end(body ? JSON.stringify(body) : undefined);
+});
+const gb = (n) => `${(n / 1e9).toFixed(1)} GB`;
+const ago = (ms) => (ms ? `${Math.round((Date.now() - ms) / 60000)} min ago` : 'never');
+
+try {
+  switch (cmd) {
+    case 'status': {
+      const s = await call('/status');
+      console.log(`${s.server.name} v${s.server.version}  https://${s.server.ip}:8443/`);
+      console.log(`uptime ${Math.round(s.server.uptime / 60000)} min · load ${s.load.join(' ')} · ${s.temperature ? Math.round(s.temperature) + ' °C' : ''} · free RAM ${gb(s.memory.free)}`);
+      for (const d of s.storage) console.log(`storage ${d.name}: ${gb(d.free)} free of ${gb(d.total)}`);
+      const n = Object.values(s.library.byKind).reduce((a, k) => a + k.count, 0);
+      console.log(`library ${n} files · last scan ${ago(s.scan.lastAt)} · streams ${s.streams.active} (${s.streams.transcoding} converting) · online devices ${s.online.length}`);
+      break;
+    }
+    case 'pin': { const p = await call('/pin'); console.log(p.pinSet ? `Access PIN is set. Open ${p.app} and sign in with it.` : `No PIN yet: the first visitor of ${p.app} creates it.`); break; }
+    case 'setpin': { const r = await call('/pin', 'POST', { pin: arg }); console.log(r.ok ? 'Access PIN changed (already signed-in devices stay signed in).' : r.error); break; }
+    case 'devices': {
+      const { devices } = await call('/devices');
+      for (const d of devices) console.log(`${d.id}  ${d.role.padEnd(6)} ${d.status.padEnd(8)} ${d.name}  (last ${ago(d.lastSeen)})`);
+      if (!devices.length) console.log('No devices paired yet. Run: pms pin');
+      break;
+    }
+    case 'approve': console.log((await call(`/approve/${arg}`, 'POST')).ok ? 'approved' : 'no such pending device'); break;
+    case 'revoke': console.log((await call(`/revoke/${arg}`, 'POST')).ok ? 'removed' : 'no such device (the owner cannot be removed)'); break;
+    case 'rescan': await call('/rescan', 'POST'); console.log('rescan started'); break;
+    case 'logs': spawnSync('tail', ['-n', '60', '-F', LOG], { stdio: 'inherit' }); break;
+    case 'restart': spawnSync('sv', ['restart', 'pms'], { stdio: 'inherit' }); break;
+    default:
+      console.log(`pms <command>
+  status          server, storage, library and stream status
+  pin             is an access PIN set?       setpin <pin>  set a new access PIN (6-32 chars)
+  devices         list paired devices
+  approve <id>    approve a waiting device      revoke <id>   remove a device
+  rescan          rescan media folders now
+  logs            follow the server log         restart       restart the server`);
+  }
+} catch (e) { console.error(e.message); process.exit(1); }

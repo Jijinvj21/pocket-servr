@@ -1,0 +1,34 @@
+@import "tailwindcss";
+@custom-variant dark (&:where(.dark, .dark *));
+
+@theme {
+  --color-accent: #7c5cff;
+  --color-accent2: #3ec7ff;
+  --color-ink: #0b0d12;
+  --font-sans: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+}
+
+html, body, #root { height: 100%; }
+body {
+  @apply bg-zinc-100 text-zinc-900 antialiased dark:bg-ink dark:text-zinc-100;
+  -webkit-tap-highlight-color: transparent;
+  overscroll-behavior-y: none;
+}
+button { cursor: pointer; }
+
+@utility safe-top { padding-top: env(safe-area-inset-top); }
+@utility safe-bottom { padding-bottom: env(safe-area-inset-bottom); }
+@utility no-scrollbar { scrollbar-width: none; &::-webkit-scrollbar { display: none; } }
+@utility card { @apply rounded-2xl bg-white shadow-sm ring-1 ring-black/5 dark:bg-white/[0.05] dark:ring-white/10; }
+@utility btn { @apply inline-flex items-center justify-center gap-2 rounded-xl px-4 py-2.5 text-sm font-semibold transition select-none active:scale-[.97] disabled:pointer-events-none disabled:opacity-50; }
+@utility btn-primary { @apply btn bg-accent text-white shadow-lg shadow-accent/30 hover:brightness-110; }
+@utility btn-ghost { @apply btn bg-black/5 hover:bg-black/10 dark:bg-white/10 dark:hover:bg-white/15; }
+@utility btn-danger { @apply btn bg-red-500/10 text-red-600 hover:bg-red-500/20 dark:text-red-400; }
+@utility field { @apply w-full rounded-xl bg-black/5 px-4 py-3 text-base outline-none ring-accent/60 placeholder:text-zinc-400 focus:ring-2 dark:bg-white/10; }
+@utility chip { @apply rounded-full px-3.5 py-1.5 text-sm font-medium whitespace-nowrap transition; }
+@utility muted { @apply text-zinc-500 dark:text-zinc-400; }
+
+@keyframes fade-in { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
+.fade-in { animation: fade-in .25s ease-out both; }
+.thumb-shimmer { background: linear-gradient(100deg, #8881 30%, #8882 50%, #8881 70%); background-size: 300% 100%; animation: shimmer 1.4s infinite linear; }
+@keyframes shimmer { from { background-position: 100% 0; } to { background-position: -100% 0; } }
