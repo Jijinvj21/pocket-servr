@@ -1,9 +1,8 @@
 import { createAudioPlayer, setAudioModeAsync, type AudioPlayer } from 'expo-audio';
 import { create } from 'zustand';
-import { absUrl, api, authHeaders } from '@/lib/api';
-import { caps } from '@/lib/caps';
+import { fileUrl } from '@/lib/api';
 import { cleanName } from '@/lib/format';
-import type { MediaFile, PlayPlan } from '@/lib/types';
+import type { MediaFile } from '@/lib/types';
 
 let player: AudioPlayer | null = null;
 let modeSet = false;
@@ -45,15 +44,14 @@ async function load(index: number) {
       await setAudioModeAsync({ playsInSilentMode: true, shouldPlayInBackground: true, interruptionMode: 'doNotMix' });
       modeSet = true;
     }
-    const plan = await api<PlayPlan>(`/files/${file.id}/play`, { method: 'POST', body: { caps } });
     const p = ensurePlayer();
-    p.replace({ uri: absUrl(plan.url), headers: authHeaders() });
+    p.replace({ uri: fileUrl(file.id) }); // streamed straight from the host phone
     p.play();
     // Lock-screen / notification controls (also required on Android for long background playback).
     p.setActiveForLockScreen(true, { title: cleanName(file.name), artist: 'Pocket Media' });
-    useAudio.setState({ loading: false, duration: plan.duration || 0 });
-  } catch (e: any) {
-    useAudio.setState({ loading: false, error: e?.status === 503 ? 'Server busy - try again' : 'Can’t play this file' });
+    useAudio.setState({ loading: false });
+  } catch {
+    useAudio.setState({ loading: false, error: 'Can’t play this file' });
   }
 }
 

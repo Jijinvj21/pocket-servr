@@ -16,14 +16,17 @@
           "audio"
         ],
         "NSLocalNetworkUsageDescription": "Pocket Media connects to your media server on your Wi-Fi.",
-        "ITSAppUsesNonExemptEncryption": false
+        "ITSAppUsesNonExemptEncryption": false,
+        "NSAppTransportSecurity": {
+          "NSAllowsLocalNetworking": true
+        }
       }
     },
     "android": {
       "package": "com.jijin.pocketmedia",
       "adaptiveIcon": {
         "foregroundImage": "./assets/adaptive-icon.png",
-        "backgroundColor": "#0A0A0C"
+        "backgroundColor": "#000000"
       },
       "predictiveBackGestureEnabled": true
     },
@@ -61,11 +64,30 @@
         "expo-build-properties",
         {
           "android": {
-            "minSdkVersion": 26
+            "minSdkVersion": 26,
+            "packagingOptions": {
+              "pickFirst": ["lib/**/libc++_shared.so"]
+            }
           }
         }
       ],
       "./plugins/with-android-network",
+      [
+        "expo-media-library",
+        {
+          "photosPermission": "Pocket Media saves photos and videos you download into your library.",
+          "savePhotosPermission": "Pocket Media saves photos and videos you download into your library.",
+          "isAccessMediaLocationEnabled": false
+        }
+      ],
+      [
+        "expo-camera",
+        {
+          "cameraPermission": "Pocket Media uses the camera only to scan the host\u2019s QR code.",
+          "microphonePermission": false,
+          "recordAudioAndroid": false
+        }
+      ],
       "expo-asset"
     ],
     "experiments": {

@@ -10,21 +10,22 @@ import android.os.Environment
 import android.os.PowerManager
 import android.os.StatFs
 import android.provider.Settings
+import android.util.Base64
 import androidx.core.content.ContextCompat
 import expo.modules.kotlin.modules.Module
 import expo.modules.kotlin.modules.ModuleDefinition
 import expo.modules.kotlin.records.Field
 import expo.modules.kotlin.records.Record
+import java.net.Inet4Address
+import java.net.NetworkInterface
+import java.security.SecureRandom
 
 class StartOptions : Record {
-  @Field val token: String = ""
-  @Field val server: String = ""
-  @Field val serverPort: Int = 8088
-  @Field val port: Int = 8777
   @Field val name: String = "Android phone"
+  @Field val port: Int = 8777
 }
 
-/** JS API for sharing this phone's files with the Pocket Media server (Android only). */
+/** Host mode (Xender-style): this phone serves its own files to clients on the same Wi-Fi. */
 class HostShareModule : Module() {
   private val context: Context
     get() = requireNotNull(appContext.reactContext) { "React context is not available" }
@@ -34,8 +35,6 @@ class HostShareModule : Module() {
 
     Function("hasFileAccess") { hasFileAccess() }
 
-    // Android 11+: opens the "All files access" screen for this app. Older versions use the
-    // runtime READ_EXTERNAL_STORAGE permission (requested from JS) and return false here.
     Function("requestFileAccess") {
       if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return@Function false
       val pkg = Uri.parse("package:${context.packageName}")
@@ -54,8 +53,7 @@ class HostShareModule : Module() {
     Function("requestIgnoreBatteryOptimizations") {
       try {
         context.startActivity(
-          Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:${context.packageName}"))
-            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+          Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:${context.packageName}")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         )
         true
       } catch (e: Exception) {
@@ -63,23 +61,34 @@ class HostShareModule : Module() {
       }
     }
 
-    Function("isRunning") { HostShareService.running }
-
+    // Starts hosting with a fresh session key (old QR codes stop working). Returns {key, port}.
     Function("start") { options: StartOptions ->
+      val bytes = ByteArray(24).also { SecureRandom().nextBytes(it) }
+      val key = Base64.encodeToString(bytes, Base64.URL_SAFE or Base64.NO_PADDING or Base64.NO_WRAP)
       val intent = Intent(context, HostShareService::class.java)
-        .putExtra(HostShareService.EXTRA_TOKEN, options.token)
-        .putExtra(HostShareService.EXTRA_SERVER, options.server)
-        .putExtra(HostShareService.EXTRA_SERVER_PORT, options.serverPort)
+        .putExtra(HostShareService.EXTRA_TOKEN, key)
         .putExtra(HostShareService.EXTRA_PORT, options.port)
         .putExtra(HostShareService.EXTRA_NAME, options.name)
       ContextCompat.startForegroundService(context, intent)
-      true
+      mapOf("key" to key, "port" to options.port)
     }
 
     Function("stop") {
       context.stopService(Intent(context, HostShareService::class.java))
       true
     }
+
+    Function("isRunning") { HostShareService.running }
+
+    // Current session (to show the QR again after reopening the app), or null.
+    Function("session") {
+      val key = HostShareService.currentKey
+      if (HostShareService.running && key != null) mapOf("key" to key, "port" to HostShareService.currentPort) else null
+    }
+
+    Function("clients") { HostShareService.clients() }
+
+    Function("wifiAddress") { wifiAddress() }
 
     Function("storage") {
       val s = StatFs(Environment.getExternalStorageDirectory().path)
@@ -88,9 +97,17 @@ class HostShareModule : Module() {
   }
 
   private fun hasFileAccess(): Boolean =
-    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-      Environment.isExternalStorageManager()
-    } else {
-      ContextCompat.checkSelfPermission(context, Manifest.permission.READ_EXTERNAL_STORAGE) == PackageManager.PERMISSION_GRANTED
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) Environment.isExternalStorageManager()
+    else ContextCompat.checkSelfPermission(context, Manifest.permission.READ_EXTERNAL_STORAGE) == PackageManager.PERMISSION_GRANTED
+
+  /** This phone's IPv4 address on the Wi-Fi (or hotspot) network, for the QR code. */
+  private fun wifiAddress(): String? {
+    val candidates = NetworkInterface.getNetworkInterfaces()?.toList().orEmpty()
+      .filter { it.isUp && !it.isLoopback }
+      .sortedBy { if (it.name.startsWith("wlan") || it.name.startsWith("ap") || it.name.startsWith("swlan")) 0 else 1 }
+    for (nif in candidates) {
+      for (a in nif.inetAddresses) if (a is Inet4Address && a.isSiteLocalAddress) return a.hostAddress
     }
+    return null
+  }
 }

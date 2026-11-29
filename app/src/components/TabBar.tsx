@@ -1,12 +1,11 @@
 import type { BottomTabBarProps } from 'expo-router/tabs';
 import * as Haptics from 'expo-haptics';
 import { Ellipsis, Film, House, Image as ImageIcon, Music } from 'lucide-react-native';
-import { useEffect, useState } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
-import Animated, { ReduceMotion, useAnimatedStyle, useSharedValue, withSpring } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useTheme } from '@/theme/ThemeProvider';
-import { motion, space } from '@/theme/tokens';
+import { radius, space } from '@/theme/tokens';
+import { Glass } from './Glass';
 import { MiniPlayer } from './MiniPlayer';
 import { AppText } from './ui';
 
@@ -15,23 +14,17 @@ const LABELS = { index: 'Home', photos: 'Photos', videos: 'Videos', audio: 'Audi
 export const TAB_BAR_HEIGHT = 64;
 
 /** Five tabs, active pill slides with a spring; mini player sits on top. */
-export function TabBar({ state, emitter, navigateToTab }: BottomTabBarProps) {
+export function TabBar({ state, descriptors, emitter, navigateToTab }: BottomTabBarProps) {
   const { colors } = useTheme();
   const insets = useSafeAreaInsets();
-  const [w, setW] = useState(0);
-  const x = useSharedValue(0);
-  const tabW = w / state.routes.length;
-  useEffect(() => { x.value = withSpring(state.index * tabW, { ...motion.sheetSpring, reduceMotion: ReduceMotion.System }); }, [state.index, tabW, x]);
-  const pill = useAnimatedStyle(() => ({ transform: [{ translateX: x.value }] }));
 
   return (
-    <View>
-      <MiniPlayer bottom={TAB_BAR_HEIGHT + insets.bottom + space.sm} />
-      <View onLayout={(e) => setW(e.nativeEvent.layout.width)}
-        style={[styles.bar, { paddingBottom: insets.bottom, backgroundColor: colors.background, borderTopColor: colors.border }]}
-        accessibilityRole="tablist">
-        {w > 0 && <Animated.View style={[styles.pill, { width: tabW - space.xl, marginLeft: space.md, backgroundColor: colors.accentSoft }, pill]} />}
+    <View style={styles.float} pointerEvents="box-none">
+      <MiniPlayer bottom={TAB_BAR_HEIGHT + insets.bottom + space.lg} />
+      <Glass radius={TAB_BAR_HEIGHT / 2} style={[styles.bar, { marginBottom: insets.bottom + space.sm }]}>
+        <View style={styles.row} accessibilityRole="tablist">
         {state.routes.map((route, i) => {
+          if ((descriptors[route.key]?.options as { href?: unknown } | undefined)?.href === null) return null; // not a tab for this role
           const name = route.name as keyof typeof ICONS;
           const Icon = ICONS[name] ?? Ellipsis;
           const on = state.index === i;
@@ -42,18 +35,23 @@ export function TabBar({ state, emitter, navigateToTab }: BottomTabBarProps) {
                 if (!on && !ev.defaultPrevented) { Haptics.selectionAsync().catch(() => {}); navigateToTab(route.key); }
               }}
               style={styles.tab}>
-              <Icon size={22} color={on ? colors.accent : colors.textMuted} strokeWidth={on ? 2.4 : 2} />
-              <AppText variant="caption" color={on ? colors.accent : colors.textMuted} numberOfLines={1}>{LABELS[name]}</AppText>
+              <View style={[styles.pill, on && { backgroundColor: colors.accentSoft }]}>
+                <Icon size={22} color={on ? colors.text : colors.textMuted} strokeWidth={on ? 2.4 : 2} />
+              </View>
+              <AppText variant="caption" color={on ? colors.text : colors.textMuted} numberOfLines={1}>{LABELS[name]}</AppText>
             </Pressable>
           );
         })}
-      </View>
+        </View>
+      </Glass>
     </View>
   );
 }
 
 const styles = StyleSheet.create({
-  bar: { flexDirection: 'row', borderTopWidth: StyleSheet.hairlineWidth },
+  float: { position: 'absolute', left: 0, right: 0, bottom: 0 },
+  bar: { marginHorizontal: space.lg },
+  row: { flexDirection: 'row' },
   tab: { flex: 1, height: TAB_BAR_HEIGHT, alignItems: 'center', justifyContent: 'center', gap: 2 },
-  pill: { position: 'absolute', top: space.sm, height: TAB_BAR_HEIGHT - space.lg, borderRadius: 16 },
+  pill: { paddingHorizontal: space.lg, paddingVertical: 2, borderRadius: radius.pill },
 });

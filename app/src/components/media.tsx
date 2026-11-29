@@ -3,19 +3,14 @@ import { router } from 'expo-router';
 import { File as FileIcon, FileText, Film, Image as ImageIcon, Info, Music, Play } from 'lucide-react-native';
 import { memo, useState } from 'react';
 import { StyleSheet, View } from 'react-native';
-import Animated, { FadeInDown, ReduceMotion } from 'react-native-reanimated';
-import { thumbSource } from '@/lib/api';
+import { thumbUrl } from '@/lib/api';
 import { cleanName, fmtBytes, fmtDate, fmtDuration } from '@/lib/format';
 import type { Kind, MediaFile } from '@/lib/types';
 import { useTheme } from '@/theme/ThemeProvider';
-import { iconSize, motion, radius, space } from '@/theme/tokens';
+import { iconSize, radius, space } from '@/theme/tokens';
 import { AppText, IconButton, ProgressBar, Pressy } from './ui';
 
 export const KIND_ICON: Record<Kind, typeof FileIcon> = { image: ImageIcon, video: Film, audio: Music, document: FileText, other: FileIcon };
-
-/** Staggered entry for the first items only (motion budget), honouring Reduce Motion. */
-export const enter = (index: number) =>
-  FadeInDown.duration(motion.enter).delay(Math.min(index, motion.maxStagger) * motion.stagger).springify().damping(18).reduceMotion(ReduceMotion.System);
 
 export const Thumb = memo(function Thumb({ file, style, iconSizePx = 28 }: { file: MediaFile; style?: object; iconSizePx?: number }) {
   const { colors } = useTheme();
@@ -26,8 +21,8 @@ export const Thumb = memo(function Thumb({ file, style, iconSizePx = 28 }: { fil
     <View style={[{ backgroundColor: colors.surfaceMuted, overflow: 'hidden', alignItems: 'center', justifyContent: 'center' }, style]}>
       <Icon size={iconSizePx} color={colors.textMuted} strokeWidth={2} />
       {hasThumb && (
-        <Image source={thumbSource(file)} style={StyleSheet.absoluteFill} contentFit="cover" transition={200}
-          recyclingKey={String(file.id)} cachePolicy="memory-disk" onError={() => setFailed(true)} accessibilityIgnoresInvertColors />
+        <Image source={{ uri: thumbUrl(file.id) }} style={StyleSheet.absoluteFill} contentFit="cover" transition={200}
+          recyclingKey={file.id} cachePolicy="memory-disk" onError={() => setFailed(true)} accessibilityIgnoresInvertColors />
       )}
     </View>
   );
@@ -35,18 +30,18 @@ export const Thumb = memo(function Thumb({ file, style, iconSizePx = 28 }: { fil
 
 export const PhotoTile = memo(function PhotoTile({ file, size, index, onPress }: { file: MediaFile; size: number; index: number; onPress: (f: MediaFile) => void }) {
   return (
-    <Animated.View entering={enter(index)}>
+    <View>
       <Pressy onPress={() => onPress(file)} accessibilityLabel={`Photo ${file.name}`} style={{ padding: 1 }}>
         <Thumb file={file} style={{ width: size - 2, height: size - 2, borderRadius: space.xs }} />
       </Pressy>
-    </Animated.View>
+    </View>
   );
 });
 
 export const VideoTile = memo(function VideoTile({ file, width, index, onPress, progress }: { file: MediaFile; width: number; index: number; onPress: (f: MediaFile) => void; progress?: number }) {
   const { colors } = useTheme();
   return (
-    <Animated.View entering={enter(index)} style={{ width, padding: space.sm }}>
+    <View style={{ width, padding: space.sm }}>
       <Pressy onPress={() => onPress(file)} accessibilityLabel={`Video ${cleanName(file.name)}`}>
         <View>
           <Thumb file={file} style={{ width: width - space.lg, aspectRatio: 16 / 9, borderRadius: radius.sm }} />
@@ -56,7 +51,7 @@ export const VideoTile = memo(function VideoTile({ file, width, index, onPress, 
         <AppText variant="captionStrong" numberOfLines={2} style={{ marginTop: space.sm }}>{cleanName(file.name)}</AppText>
         <AppText variant="caption" muted>{[file.duration ? fmtDuration(file.duration) : null, fmtBytes(file.size)].filter(Boolean).join(' · ')}</AppText>
       </Pressy>
-    </Animated.View>
+    </View>
   );
 });
 
@@ -65,7 +60,7 @@ export const FileRow = memo(function FileRow({ file, index, onPress, active }: {
   const Icon = KIND_ICON[file.kind];
   const media = file.kind === 'audio' || file.kind === 'video';
   return (
-    <Animated.View entering={enter(index)}>
+    <View>
       <View style={[styles.row, active && { backgroundColor: colors.accentSoft }]}>
         <Pressy onPress={() => onPress(file)} accessibilityLabel={file.name} style={styles.rowMain}>
           {file.kind === 'document' || file.kind === 'other'
@@ -77,9 +72,9 @@ export const FileRow = memo(function FileRow({ file, index, onPress, active }: {
           </View>
         </Pressy>
         <IconButton icon={Info} label={`Details for ${file.name}`} size={iconSize.md} color={colors.textMuted}
-          onPress={() => router.push({ pathname: '/info/[id]', params: { id: String(file.id) } })} />
+          onPress={() => router.push({ pathname: '/info/[id]', params: { id: file.id } })} />
       </View>
-    </Animated.View>
+    </View>
   );
 });
 

@@ -1,48 +1,34 @@
-import { Platform } from 'react-native';
 import { useSession } from './session';
 
 export class ApiError extends Error {
   constructor(public status: number, public code: string) { super(code); }
 }
 
-/** Headers for every request (also used by images, video and audio players). */
-export function authHeaders(): Record<string, string> {
-  const { token } = useSession.getState();
-  return {
-    ...(token ? { Authorization: `Bearer ${token}` } : {}),
-    'ngrok-skip-browser-warning': '1',
-    'X-PMS-Client': 'app',
-    'X-PMS-Platform': Platform.OS,
-  };
-}
+const conn = () => {
+  const h = useSession.getState().host;
+  if (!h) throw new ApiError(0, 'not_connected');
+  return h;
+};
+const enc = encodeURIComponent;
 
-export const absUrl = (path: string) => `${useSession.getState().server}${path}`;
+/** URLs on the host phone (the session key travels in the query, so players and images just work). */
+export const fileUrl = (id: string, download = false) => { const h = conn(); return `${h.base}/file?t=${enc(h.key)}&rel=${enc(id)}${download ? '&dl=1' : ''}`; };
+export const thumbUrl = (id: string, size = 480) => { const h = conn(); return `${h.base}/thumb?t=${enc(h.key)}&size=${size}&rel=${enc(id)}`; };
 
-export async function api<T = unknown>(path: string, opts: { method?: string; body?: unknown; signal?: AbortSignal } = {}): Promise<T> {
+/** GET JSON from a host (the connected one, or an explicit base/key while joining). */
+export async function hostJson<T>(path: string, at?: { base: string; key: string }, timeoutMs = 15000): Promise<T> {
+  const h = at ?? conn();
+  const sep = path.includes('?') ? '&' : '?';
+  const ac = new AbortController();
+  const timer = setTimeout(() => ac.abort(), timeoutMs);
   let res: Response;
   try {
-    res = await fetch(absUrl(`/api${path}`), {
-      method: opts.method || 'GET',
-      signal: opts.signal,
-      headers: { ...authHeaders(), ...(opts.body ? { 'Content-Type': 'application/json' } : {}) },
-      body: opts.body ? JSON.stringify(opts.body) : undefined,
-    });
+    res = await fetch(`${h.base}${path}${sep}t=${enc(h.key)}`, { signal: ac.signal });
   } catch {
     throw new ApiError(0, 'network');
+  } finally {
+    clearTimeout(timer);
   }
-  if (!res.ok) {
-    let code = 'error';
-    try { code = ((await res.json()) as { error?: string }).error || code; } catch {}
-    if (res.status === 401 && path !== '/me' && useSession.getState().token) useSession.getState().signOut();
-    throw new ApiError(res.status, code);
-  }
+  if (!res.ok) throw new ApiError(res.status, res.status === 403 ? 'bad_key' : 'error');
   return (await res.json()) as T;
 }
-
-export const thumbSource = (f: { id: number; mtime: number }) => ({ uri: absUrl(`/api/files/${f.id}/thumb?v=${f.mtime}`), headers: authHeaders() });
-const BROWSER_IMAGES = new Set(['jpg', 'jpeg', 'png', 'gif', 'webp', 'avif', 'heic', 'heif']);
-export const imageSource = (f: { id: number; mtime: number; ext: string }) => ({
-  uri: absUrl(BROWSER_IMAGES.has(f.ext) ? `/api/files/${f.id}/raw` : `/api/files/${f.id}/preview?v=${f.mtime}`),
-  headers: authHeaders(),
-});
-export const rawUrl = (id: number) => absUrl(`/api/files/${id}/raw`);

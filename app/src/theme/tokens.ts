@@ -1,32 +1,33 @@
-// Design tokens - see docs/DESIGN.md (ui-ux-pro-max: Minimalism & Swiss, cinema dark + play red).
+// Design tokens - monochrome (black & white) per the owner's direction; see docs/DESIGN.md.
+// Every colour in the app comes from here, so a different palette is a one-file change.
 export const palette = {
   dark: {
     background: '#000000',
-    surface: '#0C0C0D',
-    surfaceMuted: '#181818',
-    text: '#F8FAFC',
-    textMuted: '#94A3B8',
-    border: '#232326',
-    accent: '#E11D48',
-    onAccent: '#FFFFFF',
-    accentSoft: 'rgba(225,29,72,0.14)',
-    danger: '#EF4444',
-    success: '#22C55E',
+    surface: '#0B0B0B',
+    surfaceMuted: '#161616',
+    text: '#FAFAFA',
+    textMuted: '#A3A3A3',
+    border: '#262626',
+    accent: '#FAFAFA',        // primary actions: white on black
+    onAccent: '#0A0A0A',
+    accentSoft: 'rgba(255,255,255,0.08)',
+    danger: '#FAFAFA',        // destructive actions use outline + icon + confirmation, not colour
+    success: '#FAFAFA',
     scrim: 'rgba(0,0,0,0.72)',
   },
   light: {
     background: '#FFFFFF',
-    surface: '#F7F7F8',
-    surfaceMuted: '#F1F1F3',
-    text: '#0F0F23',
-    textMuted: '#52525B',
-    border: '#E4E4E7',
-    accent: '#E11D48',
+    surface: '#FAFAFA',
+    surfaceMuted: '#F0F0F0',
+    text: '#0A0A0A',
+    textMuted: '#5C5C5C',
+    border: '#E5E5E5',
+    accent: '#0A0A0A',        // primary actions: black on white
     onAccent: '#FFFFFF',
-    accentSoft: 'rgba(225,29,72,0.08)',
-    danger: '#DC2626',
-    success: '#16A34A',
-    scrim: 'rgba(15,15,35,0.48)',
+    accentSoft: 'rgba(0,0,0,0.05)',
+    danger: '#0A0A0A',
+    success: '#0A0A0A',
+    scrim: 'rgba(0,0,0,0.45)',
   },
 } as const;
 
@@ -50,13 +51,5 @@ export const type = {
 } as const;
 export type TypeVariant = keyof typeof type;
 
-/** Motion tokens (Reanimated). Exits are faster than entries; all respect Reduce Motion. */
-export const motion = {
-  pressScale: 0.97,
-  pressSpring: { damping: 18, stiffness: 420, mass: 0.6 },
-  sheetSpring: { damping: 20, stiffness: 220 },
-  enter: 280,
-  exit: 180,
-  stagger: 40,
-  maxStagger: 8,
-} as const;
+/** No micro-animations (owner's choice): taps give instant feedback by dimming. */
+export const pressedOpacity = 0.55;

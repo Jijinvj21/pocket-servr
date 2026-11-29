@@ -1,61 +1,48 @@
 import * as SecureStore from 'expo-secure-store';
 import { create } from 'zustand';
-import type { Device, ServerInfo, Status } from './types';
+import type { HostConn, HostInfo } from './types';
 
-// The bearer token lives only in the OS keychain/keystore (expo-secure-store).
-const K = { server: 'pms.server', token: 'pms.token' };
-export const DEFAULT_SERVER = 'https://jointly-relaxing-sunfish.ngrok-free.app';
+/** host: this phone shares its files. client: browsing another phone on the same Wi-Fi. */
+export type Mode = 'host' | 'client' | null;
+const K = { mode: 'pms.mode', host: 'pms.host' };
 
-type Conn = 'connecting' | 'online' | 'offline';
 type SessionState = {
   ready: boolean;
-  server: string;
-  token: string | null;
-  me: Device | null;
-  info: ServerInfo | null;
-  status: Status | null;
-  conn: Conn;
-  epoch: number; // bumps on reconnect so screens refetch
+  mode: Mode;
+  host: HostConn | null;    // client mode: the phone we are connected to
+  info: HostInfo | null;    // latest status of that phone
+  conn: 'connecting' | 'online' | 'offline';
   load: () => Promise<void>;
-  setServer: (url: string) => Promise<void>;
-  signIn: (token: string, me: Device) => Promise<void>;
-  signOut: () => Promise<void>;
+  setMode: (m: Mode) => Promise<void>;
+  connect: (h: HostConn) => Promise<void>;
+  disconnect: () => Promise<void>;
   set: (p: Partial<SessionState>) => void;
 };
 
-export const normalizeServer = (url: string) => {
-  let u = url.trim().replace(/\/+$/, '');
-  if (!/^https?:\/\//i.test(u)) u = `https://${u}`;
-  return u;
-};
-
-export const useSession = create<SessionState>((set, get) => ({
+export const useSession = create<SessionState>((set) => ({
   ready: false,
-  server: DEFAULT_SERVER,
-  token: null,
-  me: null,
+  mode: null,
+  host: null,
   info: null,
-  status: null,
   conn: 'connecting',
-  epoch: 0,
   load: async () => {
-    const [server, token] = await Promise.all([SecureStore.getItemAsync(K.server), SecureStore.getItemAsync(K.token)]);
-    set({ server: server || DEFAULT_SERVER, token, ready: true });
+    const [mode, host] = await Promise.all([SecureStore.getItemAsync(K.mode), SecureStore.getItemAsync(K.host)]);
+    let h: HostConn | null = null;
+    try { h = host ? JSON.parse(host) : null; } catch {}
+    set({ mode: (mode as Mode) || null, host: h, ready: true });
   },
-  setServer: async (url) => {
-    const server = normalizeServer(url);
-    await SecureStore.setItemAsync(K.server, server);
-    set({ server });
+  setMode: async (mode) => {
+    if (mode) await SecureStore.setItemAsync(K.mode, mode); else await SecureStore.deleteItemAsync(K.mode);
+    set({ mode });
   },
-  signIn: async (token, me) => {
-    await SecureStore.setItemAsync(K.token, token);
-    set({ token, me });
+  connect: async (host) => {
+    await SecureStore.setItemAsync(K.host, JSON.stringify(host));
+    await SecureStore.setItemAsync(K.mode, 'client');
+    set({ host, mode: 'client', conn: 'online' });
   },
-  signOut: async () => {
-    await SecureStore.deleteItemAsync(K.token);
-    set({ token: null, me: null, status: null });
+  disconnect: async () => {
+    await Promise.all([SecureStore.deleteItemAsync(K.host), SecureStore.deleteItemAsync(K.mode)]);
+    set({ host: null, info: null, mode: null });
   },
   set: (p) => set(p),
 }));
-
-export const isOwner = () => useSession.getState().me?.role === 'owner';

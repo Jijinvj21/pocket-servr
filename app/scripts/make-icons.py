@@ -1,30 +1,45 @@
-"""App icon, Android adaptive icon and splash mark (Pillow). Run: python scripts/make-icons.py"""
+"""Monochrome "local server" app icon, Android adaptive icon and splash mark (Pillow)."""
 from pathlib import Path
 from PIL import Image, ImageDraw
 
 OUT = Path(__file__).resolve().parent.parent / "assets"
 OUT.mkdir(exist_ok=True)
-BG = (10, 10, 12, 255)
-ACCENT = (225, 29, 72, 255)   # design token accent #E11D48
-WHITE = (248, 250, 252, 255)
+BLACK = (0, 0, 0, 255)
+WHITE = (250, 250, 250, 255)
 
 
-def mark(size, scale=1.0, transparent=False):
-    s = size * 4
-    img = Image.new("RGBA", (s, s), (0, 0, 0, 0) if transparent else BG)
-    d = ImageDraw.Draw(img)
+def server_mark(d, s, scale, ink, paper):
+    """Three stacked server units with status lights and vent lines."""
     w = s * 0.56 * scale
-    x0, y0 = (s - w) / 2, (s - w * 0.78) / 2
-    # rounded "screen" outline
-    d.rounded_rectangle([x0, y0, x0 + w, y0 + w * 0.78], radius=int(w * 0.16), outline=WHITE, width=int(w * 0.07))
-    # play triangle
-    cx, cy, r = s / 2 + w * 0.03, s / 2, w * 0.17
-    d.polygon([(cx - r * 0.8, cy - r), (cx - r * 0.8, cy + r), (cx + r, cy)], fill=ACCENT)
+    unit_h = w * 0.27
+    gap = w * 0.06
+    total = unit_h * 3 + gap * 2
+    x0 = (s - w) / 2
+    y = (s - total) / 2
+    r = int(unit_h * 0.28)
+    for i in range(3):
+        d.rounded_rectangle([x0, y, x0 + w, y + unit_h], radius=r, fill=ink)
+        cy = y + unit_h / 2
+        lr = unit_h * 0.11
+        for k in range(2):                       # status lights
+            cx = x0 + w * 0.12 + k * lr * 3
+            d.ellipse([cx - lr, cy - lr, cx + lr, cy + lr], fill=paper)
+        vx = x0 + w * 0.52                       # vent lines
+        for k in range(3):
+            lx = vx + k * w * 0.11
+            d.rounded_rectangle([lx, cy - unit_h * 0.2, lx + w * 0.05, cy + unit_h * 0.2], radius=int(w * 0.02), fill=paper)
+        y += unit_h + gap
+
+
+def icon(size, scale=1.0, transparent=False, ink=WHITE, paper=BLACK):
+    s = size * 4
+    img = Image.new("RGBA", (s, s), (0, 0, 0, 0) if transparent else paper)
+    server_mark(ImageDraw.Draw(img), s, scale, ink, paper)
     return img.resize((size, size), Image.LANCZOS)
 
 
-mark(1024).convert("RGB").save(OUT / "icon.png")
-mark(1024, scale=0.72, transparent=True).save(OUT / "adaptive-icon.png")   # foreground inside the safe zone
-mark(512, scale=0.9, transparent=True).save(OUT / "splash-icon.png")
-mark(48).save(OUT / "favicon.png")
+icon(1024).convert("RGB").save(OUT / "icon.png")
+icon(1024, scale=0.72, transparent=True).save(OUT / "adaptive-icon.png")
+icon(512, scale=0.9, transparent=True, ink=(128, 128, 128, 255)).save(OUT / "splash-icon.png")  # grey reads on white and black splash
+icon(48).save(OUT / "favicon.png")
 print("assets written to", OUT)

@@ -9,7 +9,7 @@ import { FileRow } from '@/components/media';
 import { AppText, Chip, EmptyState, IconButton, Pressy } from '@/components/ui';
 import { useBottomInset } from '@/lib/layout';
 import { openFile } from '@/lib/open';
-import { flatFiles, useFiles } from '@/lib/queries';
+import { useFiles } from '@/lib/library';
 import { useTheme } from '@/theme/ThemeProvider';
 import { radius, space, touch, type } from '@/theme/tokens';
 
@@ -26,8 +26,8 @@ export default function Search() {
   const [recent, setRecent] = useState<string[]>([]);
   useEffect(() => { SecureStore.getItemAsync(RECENT_KEY).then((v) => v && setRecent(JSON.parse(v))).catch(() => {}); }, []);
   useEffect(() => { const t = setTimeout(() => setQ(text.trim()), 250); return () => clearTimeout(t); }, [text]);
-  const res = useFiles(kind, q ? 'name' : 'recent', q);
-  const items = useMemo(() => flatFiles(res.data), [res.data]);
+  const res = useFiles(kind as never, q ? 'name' : 'recent', q);
+  const items = useMemo(() => res.items.slice(0, 500), [res.items]);
   const remember = (s: string) => {
     if (!s) return;
     const next = [s, ...recent.filter((r) => r !== s)].slice(0, 8);
@@ -41,7 +41,7 @@ export default function Search() {
         <IconButton icon={ArrowLeft} label="Back" onPress={() => router.back()} />
         <View style={[styles.field, { backgroundColor: colors.surfaceMuted }]}>
           <SearchIcon size={18} color={colors.textMuted} />
-          <TextInput value={text} onChangeText={setText} autoFocus placeholder="Search the shared phone" placeholderTextColor={colors.textMuted}
+          <TextInput value={text} onChangeText={setText} autoFocus placeholder="Search the host phone" placeholderTextColor={colors.textMuted}
             returnKeyType="search" onSubmitEditing={() => remember(text.trim())} accessibilityLabel="Search"
             style={[type.body, { flex: 1, color: colors.text, minHeight: touch }]} />
           {!!text && <IconButton icon={X} label="Clear search" size={18} color={colors.textMuted} onPress={() => setText('')} />}
@@ -64,13 +64,12 @@ export default function Search() {
       )}
       <FlashList
         data={items}
-        keyExtractor={(f) => String(f.id)}
+        keyExtractor={(f) => f.id}
         keyboardShouldPersistTaps="handled"
         contentContainerStyle={{ paddingBottom: bottom }}
-        onEndReached={() => res.hasNextPage && !res.isFetchingNextPage && res.fetchNextPage()}
         ListHeaderComponent={!q ? <AppText variant="captionStrong" muted style={{ paddingHorizontal: space.lg, paddingVertical: space.sm }}>Recently added</AppText> : null}
         ListEmptyComponent={res.isLoading ? <ActivityIndicator color={colors.accent} style={{ marginTop: space.xxl }} />
-          : <EmptyState icon={SearchIcon} title={q ? 'No matches' : 'Nothing shared yet'} text={q ? `Nothing named like “${q}”.` : undefined} />}
+          : <EmptyState icon={SearchIcon} title={q ? 'No matches' : 'Nothing here yet'} text={q ? `Nothing named like “${q}”.` : undefined} />}
         renderItem={({ item, index }) => <FileRow file={item} index={index} onPress={(f) => { remember(q); openFile(f, items); }} />}
       />
     </View>

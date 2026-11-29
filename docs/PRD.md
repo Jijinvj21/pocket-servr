@@ -7,6 +7,12 @@
 | Status | v1.0 in development — 2026-11-29 |
 | Repo | `Jijinvj21/pocket-servr` |
 
+> **Update (2026-11-29): serverless redesign.** The app now works like Xender. One Android phone taps **Host**
+> and shows a QR code; other phones tap **Join** and scan it on the same Wi-Fi or hotspot. Clients browse, stream
+> (VLC) and download directly from the host. There is no server phone, PIN, tunnel or transcoding. Stopping hosting
+> ends the session for everyone. Sections below that mention the server, PIN, ngrok or HLS describe the earlier
+> design (`server/`); see [ARCHITECTURE.md](ARCHITECTURE.md) for the current one.
+
 ## 1. Summary
 Pocket Media turns an **old Android phone into an always-on personal media server**. People join a
 **session with a PIN** (like Xender). The **host** — the phone that created the PIN — can **share its own

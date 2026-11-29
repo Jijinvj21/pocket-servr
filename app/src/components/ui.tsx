@@ -2,10 +2,9 @@ import * as Haptics from 'expo-haptics';
 import type { LucideIcon } from 'lucide-react-native';
 import { memo, type ReactNode } from 'react';
 import { ActivityIndicator, Pressable, StyleSheet, Text, View, type PressableProps, type StyleProp, type TextProps, type ViewStyle } from 'react-native';
-import Animated, { FadeInDown, ReduceMotion, useAnimatedStyle, useSharedValue, withSpring, withTiming } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useTheme } from '@/theme/ThemeProvider';
-import { iconSize, motion, radius, space, touch, type, type TypeVariant } from '@/theme/tokens';
+import { iconSize, pressedOpacity, radius, space, touch, type, type TypeVariant } from '@/theme/tokens';
 
 // ---- text -------------------------------------------------------------------------------------
 type AppTextProps = TextProps & { variant?: TypeVariant; muted?: boolean; color?: string; center?: boolean };
@@ -20,24 +19,19 @@ export function AppText({ variant = 'body', muted, color, center, style, ...rest
   );
 }
 
-// ---- pressable with spring feedback (scale only: no layout shift) ------------------------------
-const AnimatedPressable = Animated.createAnimatedComponent(Pressable);
+// ---- pressable: instant dim on press (no animation, no layout shift) ---------------------------
 type PressyProps = PressableProps & { style?: StyleProp<ViewStyle>; haptic?: boolean; children?: ReactNode };
-export function Pressy({ style, haptic, onPressIn, onPressOut, onPress, disabled, children, ...rest }: PressyProps) {
-  const scale = useSharedValue(1);
-  const anim = useAnimatedStyle(() => ({ transform: [{ scale: scale.value }] }));
+export function Pressy({ style, haptic, onPress, disabled, children, ...rest }: PressyProps) {
   return (
-    <AnimatedPressable
+    <Pressable
       accessibilityRole="button"
       disabled={disabled}
-      onPressIn={(e) => { scale.value = withSpring(motion.pressScale, { ...motion.pressSpring, reduceMotion: ReduceMotion.System }); onPressIn?.(e); }}
-      onPressOut={(e) => { scale.value = withSpring(1, { ...motion.pressSpring, reduceMotion: ReduceMotion.System }); onPressOut?.(e); }}
       onPress={(e) => { if (haptic) Haptics.selectionAsync().catch(() => {}); onPress?.(e); }}
-      style={[anim, disabled && { opacity: 0.45 }, style]}
+      style={({ pressed }) => [style, pressed && { opacity: pressedOpacity }, disabled && { opacity: 0.4 }]}
       {...rest}
     >
       {children}
-    </AnimatedPressable>
+    </Pressable>
   );
 }
 
@@ -112,11 +106,11 @@ export function Segmented<T extends string>({ value, onChange, options }: { valu
 
 export function StatusDot({ state }: { state: 'online' | 'connecting' | 'offline' }) {
   const { colors } = useTheme();
-  const c = state === 'online' ? colors.success : state === 'connecting' ? '#F59E0B' : colors.danger;
   const label = state === 'online' ? 'Connected' : state === 'connecting' ? 'Connecting' : 'Offline';
+  const dot = state === 'online' ? { backgroundColor: colors.text } : state === 'connecting' ? { backgroundColor: colors.textMuted } : { borderWidth: 1.5, borderColor: colors.text };
   return (
     <View style={styles.row} accessibilityLabel={`Server ${label}`}>
-      <View style={[styles.dot, { backgroundColor: c }]} />
+      <View style={[styles.dot, dot]} />
       <AppText variant="caption" muted>{label}</AppText>
     </View>
   );
@@ -125,11 +119,9 @@ export function StatusDot({ state }: { state: 'online' | 'connecting' | 'offline
 export const ProgressBar = memo(function ProgressBar({ value, height = 4, track }: { value: number; height?: number; track?: string }) {
   const { colors } = useTheme();
   const v = Math.max(0, Math.min(1, value || 0));
-  // Animate a transform, never width (no layout work per frame).
-  const fill = useAnimatedStyle(() => ({ transform: [{ scaleX: withTiming(v, { duration: 400, reduceMotion: ReduceMotion.System }) }] }), [v]);
   return (
     <View style={{ height, borderRadius: height, backgroundColor: track ?? colors.surfaceMuted, overflow: 'hidden' }} accessibilityRole="progressbar" accessibilityValue={{ min: 0, max: 100, now: Math.round(v * 100) }}>
-      <Animated.View style={[{ height, width: '100%', backgroundColor: colors.accent, transformOrigin: 'left' }, fill]} />
+      <View style={{ height, width: `${v * 100}%`, backgroundColor: colors.accent }} />
     </View>
   );
 });
@@ -137,12 +129,12 @@ export const ProgressBar = memo(function ProgressBar({ value, height = 4, track 
 export function EmptyState({ icon: Icon, title, text, action }: { icon: LucideIcon; title: string; text?: string; action?: ReactNode }) {
   const { colors } = useTheme();
   return (
-    <Animated.View entering={FadeInDown.duration(motion.enter).reduceMotion(ReduceMotion.System)} style={styles.empty}>
+    <View style={styles.empty}>
       <View style={[styles.emptyIcon, { backgroundColor: colors.accentSoft }]}><Icon size={32} color={colors.accent} strokeWidth={2} /></View>
       <AppText variant="heading" center>{title}</AppText>
       {text && <AppText muted center style={{ maxWidth: 320 }}>{text}</AppText>}
       {action}
-    </Animated.View>
+    </View>
   );
 }
 

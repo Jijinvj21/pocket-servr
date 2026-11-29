@@ -1,142 +1,157 @@
-import { useEvent } from 'expo';
 import { router, useLocalSearchParams } from 'expo-router';
-import { useVideoPlayer, VideoView } from 'expo-video';
-import { ArrowLeft, Captions, Cpu, Info, RefreshCw, RotateCcw, Sparkles } from 'lucide-react-native';
+import * as ScreenOrientation from 'expo-screen-orientation';
+import { ArrowLeft, Captions, Download, Info, Maximize, Minimize, Pause, Play, RotateCcw, RotateCw } from 'lucide-react-native';
 import { useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, ScrollView, StyleSheet, useWindowDimensions, View } from 'react-native';
-import Animated, { FadeIn, FadeInDown, ReduceMotion } from 'react-native-reanimated';
+import { ActivityIndicator, Alert, Pressable, StyleSheet, useWindowDimensions, View, type GestureResponderEvent } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { AppText, Button, IconButton, Pressy } from '@/components/ui';
-import { absUrl, api, authHeaders } from '@/lib/api';
-import { caps } from '@/lib/caps';
+import { VLCPlayer } from '@/player/vlc';
+import { Glass } from '@/components/Glass';
+import { AppText, Button, IconButton } from '@/components/ui';
+import { fileUrl } from '@/lib/api';
+import { downloadFile } from '@/lib/download';
 import { cleanName, fmtBytes, fmtDuration } from '@/lib/format';
-import { useFile } from '@/lib/queries';
-import type { PlayPlan } from '@/lib/types';
-import { motion, radius, space } from '@/theme/tokens';
+import { positionOf, remember } from '@/lib/history';
+import { findFile, useLibrary } from '@/lib/library';
+import { useSession } from '@/lib/session';
+import { space } from '@/theme/tokens';
 
-const MODE = {
-  direct: { label: 'Original file', hint: 'Playing the file as-is', icon: Sparkles },
-  remux: { label: 'Smart streaming', hint: 'Repackaged for this device - no quality loss', icon: Sparkles },
-  transcode: { label: 'Converting', hint: 'The server converts this format for your device', icon: Cpu },
-} as const;
-const WHITE = '#F8FAFC';
-const MUTED = '#94A3B8';
+type Track = { id: number; name: string };
+const W = '#FAFAFA';
+const M = '#A3A3A3';
 
+/** VLC-based player: plays MKV/HEVC/AC3/subtitles straight from the host phone, seeking instantly. */
 export default function Player() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const insets = useSafeAreaInsets();
   const { width, height } = useWindowDimensions();
   const landscape = width > height;
-  const file = useFile(Number(id)).data?.file;
-  const [plan, setPlan] = useState<PlayPlan | null>(null);
+  const host = useSession((s) => s.host);
+  const file = findFile(useLibrary().data, id);
+  const [paused, setPaused] = useState(false);
+  const [seek, setSeek] = useState<number | undefined>(undefined);
+  const [time, setTime] = useState(0);        // seconds
+  const [duration, setDuration] = useState(0); // seconds
+  const [buffering, setBuffering] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const [attempt, setAttempt] = useState(0);
-  const [resumed, setResumed] = useState(0);
+  const [controls, setControls] = useState(true);
+  const [tracks, setTracks] = useState<{ audio: Track[]; text: Track[] }>({ audio: [], text: [] });
+  const [audioTrack, setAudioTrack] = useState<number | undefined>(undefined);
+  const [textTrack, setTextTrack] = useState<number>(-1);
+  const [drag, setDrag] = useState<number | null>(null);
+  const [barW, setBarW] = useState(1);
+  const resumed = useRef(false);
   const lastSaved = useRef(0);
-  const pendingResume = useRef(0);
-  const player = useVideoPlayer(null, (p) => {
-    p.timeUpdateEventInterval = 5;
-    p.staysActiveInBackground = true;
-    p.showNowPlayingNotification = true;
-  });
-  const { status } = useEvent(player, 'statusChange', { status: player.status });
+  const uri = file && host ? fileUrl(file.id) : null;
 
-  // Ask the server how to play this file on this device, then load it.
-  useEffect(() => {
-    let cancelled = false;
-    setPlan(null); setError(null);
-    api<PlayPlan>(`/files/${id}/play`, { method: 'POST', body: { caps } })
-      .then(async (p) => {
-        if (cancelled) return;
-        setPlan(p);
-        const hls = p.mode !== 'direct';
-        await player.replaceAsync({
-          uri: absUrl(hls ? p.masterUrl ?? p.url : p.url),
-          headers: authHeaders(),
-          contentType: hls ? 'hls' : 'auto',
-          metadata: { title: file ? cleanName(file.name) : 'Pocket Media', artist: 'Pocket Media' },
-        });
-        pendingResume.current = p.resume > 5 && p.resume < p.duration - 15 ? p.resume : 0;
-        player.play();
-      })
-      .catch((e) => !cancelled && setError(e?.status === 503 ? 'Another video is being converted on the server. Try again in a moment.' : 'This file couldn’t be prepared for playback.'));
-    return () => { cancelled = true; };
-  }, [id, attempt]); // eslint-disable-line react-hooks/exhaustive-deps
+  const seekTo = (fraction: number) => {
+    const f = Math.max(0, Math.min(0.999, fraction));
+    setSeek(f + Math.random() * 1e-6); // a new value each time so the same spot can be sought twice
+    setTime(f * duration);
+  };
+  const jump = (sec: number) => duration && seekTo((time + sec) / duration);
 
-  // Save the position every ~10 s, and when leaving; free the server-side stream on exit.
-  useEffect(() => {
-    if (!plan) return;
-    const save = () => {
-      const t = player.currentTime;
-      if (!t || Math.abs(t - lastSaved.current) < 10) return;
-      lastSaved.current = t;
-      api(`/files/${id}/progress`, { method: 'POST', body: { position: t, duration: plan.duration || player.duration } }).catch(() => {});
-    };
-    const sub = player.addListener('timeUpdate', save);
-    return () => {
-      sub.remove();
-      lastSaved.current = -999; save();
-      if (plan.session) api(`/hls/${plan.session}`, { method: 'DELETE' }).catch(() => {});
-    };
-  }, [plan, id, player]);
+  useEffect(() => () => {
+    ScreenOrientation.unlockAsync().catch(() => {});
+    if (host && file && lastSaved.current) remember(host.base, file.id, lastSaved.current, duration);
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
-  useEffect(() => {
-    if (status === 'error') setError('Playback failed. Check your connection and try again.');
-    // Seek only once the stream is ready (Android ignores seeks before that).
-    if (status === 'readyToPlay' && pendingResume.current) {
-      player.currentTime = pendingResume.current;
-      setResumed(pendingResume.current);
-      pendingResume.current = 0;
-    }
-  }, [status, player]);
+  const fullscreen = async () => {
+    if (landscape) await ScreenOrientation.lockAsync(ScreenOrientation.OrientationLock.PORTRAIT_UP).catch(() => {});
+    else await ScreenOrientation.lockAsync(ScreenOrientation.OrientationLock.LANDSCAPE).catch(() => {});
+  };
 
-  const mode = plan ? MODE[plan.mode] : null;
+  const pickTracks = () => {
+    const opts = [
+      ...tracks.text.map((t) => ({ text: `Subtitles: ${t.name}`, onPress: () => setTextTrack(t.id) })),
+      { text: 'Subtitles: off', onPress: () => setTextTrack(-1) },
+      ...tracks.audio.filter((t) => t.id >= 0).map((t) => ({ text: `Audio: ${t.name}`, onPress: () => setAudioTrack(t.id) })),
+    ];
+    Alert.alert('Audio and subtitles', undefined, [...opts, { text: 'Cancel', style: 'cancel' as const }]);
+  };
+
+  const onBar = (e: GestureResponderEvent) => Math.max(0, Math.min(1, e.nativeEvent.locationX / barW));
+  const shown = drag ?? (duration ? time / duration : 0);
   const videoH = landscape ? height : Math.min((width * 9) / 16, height * 0.6);
+
   return (
     <View style={styles.screen}>
       {!landscape && (
         <View style={[styles.top, { paddingTop: insets.top }]}>
-          <IconButton icon={ArrowLeft} label="Back" color={WHITE} onPress={() => router.back()} />
-          <AppText variant="bodyStrong" color={WHITE} numberOfLines={1} style={{ flex: 1 }}>{file ? cleanName(file.name) : ''}</AppText>
+          <IconButton icon={ArrowLeft} label="Back" color={W} onPress={() => router.back()} />
+          <AppText variant="bodyStrong" color={W} numberOfLines={1} style={{ flex: 1 }}>{file ? cleanName(file.name) : ''}</AppText>
         </View>
       )}
-      <View style={{ width, height: videoH, backgroundColor: '#000' }}>
-        <VideoView player={player} style={StyleSheet.absoluteFill} nativeControls contentFit="contain"
-          fullscreenOptions={{ enable: true }} allowsPictureInPicture startsPictureInPictureAutomatically />
-        {!plan && !error && (
-          <Animated.View entering={FadeIn.duration(motion.enter)} style={styles.overlay}>
-            <ActivityIndicator color={WHITE} />
-            <AppText variant="bodyStrong" color={WHITE}>Preparing stream…</AppText>
-            <AppText variant="caption" color={MUTED} center>The first play of a large file can take up to a minute.</AppText>
-          </Animated.View>
+      <Pressable onPress={() => setControls((c) => !c)} style={{ width, height: videoH, backgroundColor: '#000' }} accessibilityLabel={controls ? 'Hide controls' : 'Show controls'}>
+        {uri && (
+          <VLCPlayer
+            style={StyleSheet.absoluteFill}
+            source={{ uri, initType: 2, initOptions: ['--network-caching=1500'] }}
+            paused={paused}
+            seek={seek}
+            audioTrack={audioTrack}
+            textTrack={textTrack}
+            resizeMode="contain"
+            autoAspectRatio
+            onLoad={(info) => {
+              setDuration((info.duration || 0) / 1000);
+              setTracks({ audio: (info.audioTracks ?? []) as Track[], text: (info.textTracks ?? []) as Track[] });
+              const prev = host && file ? positionOf(host.base, file.id) : undefined;
+              if (!resumed.current && prev && prev.position > 5 && info.duration && prev.position < info.duration / 1000 - 15) {
+                resumed.current = true;
+                setSeek(prev.position / (info.duration / 1000));
+              }
+            }}
+            onPlaying={() => { setBuffering(false); setError(null); }}
+            onBuffering={() => setBuffering(true)}
+            onProgress={(e) => {
+              const t = (e.currentTime || 0) / 1000;
+              setTime(t);
+              setBuffering(false);
+              if (e.duration) setDuration(e.duration / 1000);
+              if (host && file && Math.abs(t - lastSaved.current) >= 10) { lastSaved.current = t; remember(host.base, file.id, t, (e.duration || 0) / 1000); }
+            }}
+            onEnd={() => { setPaused(true); if (host && file) remember(host.base, file.id, 0, duration); }}
+            onError={() => setError('This video can’t be played. Is the host still sharing on the same Wi-Fi?')}
+          />
         )}
-        {error && (
-          <View style={styles.overlay}>
-            <AppText color={WHITE} center>{error}</AppText>
-            <Button title="Retry" icon={RefreshCw} variant="secondary" onPress={() => setAttempt((n) => n + 1)} />
-          </View>
-        )}
-      </View>
-      {!landscape && (
-        <ScrollView contentContainerStyle={[styles.info, { paddingBottom: insets.bottom + space.xl }]}>
-          {resumed > 0 && (
-            <Animated.View entering={FadeInDown.duration(motion.enter).reduceMotion(ReduceMotion.System)} style={styles.resume}>
-              <AppText variant="caption" color={WHITE} style={{ flex: 1 }}>Resumed at {fmtDuration(resumed)}</AppText>
-              <Pressy onPress={() => { player.currentTime = 0; setResumed(0); }} accessibilityLabel="Start over" style={styles.startOver}>
-                <RotateCcw size={16} color="#FB7185" /><AppText variant="captionStrong" color="#FB7185">Start over</AppText>
-              </Pressy>
-            </Animated.View>
-          )}
-          {mode && (
-            <View style={styles.badges}>
-              <View style={styles.badge}><mode.icon size={14} color="#FB7185" /><AppText variant="captionStrong" color="#FB7185">{mode.label}{plan?.encoder ? ` · ${plan.encoder === 'h264_mediacodec' ? 'hardware' : 'software'}` : ''}</AppText></View>
-              {!!plan?.subtitles.length && <View style={styles.badge}><Captions size={14} color={MUTED} /><AppText variant="caption" color={MUTED}>{plan.subtitles.length} subtitle track{plan.subtitles.length > 1 ? 's' : ''}</AppText></View>}
+        {buffering && !error && <View style={styles.center} pointerEvents="none"><ActivityIndicator color={W} size="large" /></View>}
+        {error && <View style={styles.center}><AppText color={W} center>{error}</AppText></View>}
+        {controls && !error && (
+          <Glass radius={0} style={styles.controls}>
+            <View style={styles.buttons}>
+              <IconButton icon={RotateCcw} label="Back 10 seconds" color={W} onPress={() => jump(-10)} />
+              <IconButton icon={paused ? Play : Pause} label={paused ? 'Play' : 'Pause'} color={W} size={28} onPress={() => setPaused((p) => !p)} />
+              <IconButton icon={RotateCw} label="Forward 10 seconds" color={W} onPress={() => jump(10)} />
+              <View style={{ flex: 1 }} />
+              {(tracks.text.length > 0 || tracks.audio.length > 1) && <IconButton icon={Captions} label="Audio and subtitles" color={W} onPress={pickTracks} />}
+              <IconButton icon={landscape ? Minimize : Maximize} label={landscape ? 'Exit full screen' : 'Full screen'} color={W} onPress={fullscreen} />
             </View>
-          )}
-          {mode && <AppText variant="caption" color={MUTED}>{mode.hint}</AppText>}
-          {file && <AppText variant="caption" color={MUTED}>{fmtBytes(file.size)} · {file.ext.toUpperCase()}{plan?.duration ? ` · ${fmtDuration(plan.duration)}` : ''}</AppText>}
-          {file && <Button title="Details" icon={Info} variant="secondary" onPress={() => router.push({ pathname: '/info/[id]', params: { id: String(file.id) } })} />}
-        </ScrollView>
+            <View style={styles.seekRow}>
+              <AppText variant="caption" color={W} style={styles.time}>{fmtDuration(shown * duration) || '0:00'}</AppText>
+              <View style={styles.track} onLayout={(e) => setBarW(e.nativeEvent.layout.width || 1)}
+                onStartShouldSetResponder={() => true} onMoveShouldSetResponder={() => true}
+                onResponderGrant={(e) => setDrag(onBar(e))} onResponderMove={(e) => setDrag(onBar(e))}
+                onResponderRelease={(e) => { const f = onBar(e); setDrag(null); seekTo(f); }}
+                accessible accessibilityRole="adjustable" accessibilityLabel="Seek"
+                accessibilityValue={{ min: 0, max: Math.round(duration), now: Math.round(time) }}
+                accessibilityActions={[{ name: 'increment' }, { name: 'decrement' }]}
+                onAccessibilityAction={(e) => jump(e.nativeEvent.actionName === 'increment' ? 30 : -30)}>
+                <View style={styles.rail}><View style={[styles.fill, { width: `${shown * 100}%` }]} /></View>
+                <View style={[styles.knob, { left: `${shown * 100}%` }]} />
+              </View>
+              <AppText variant="caption" color={W} style={styles.time}>{fmtDuration(duration) || '--:--'}</AppText>
+            </View>
+          </Glass>
+        )}
+      </Pressable>
+      {!landscape && file && (
+        <View style={[styles.info, { paddingBottom: insets.bottom + space.xl }]}>
+          <AppText variant="caption" color={M}>{fmtBytes(file.size)} · {file.ext.toUpperCase()}{duration ? ` · ${fmtDuration(duration)}` : ''} · streaming from {useSession.getState().info?.name || 'the host'}</AppText>
+          <View style={styles.actions}>
+            <Button title="Download" icon={Download} variant="secondary" onPress={() => downloadFile(file)} style={{ flex: 1 }} />
+            <Button title="Details" icon={Info} variant="secondary" onPress={() => router.push({ pathname: '/info/[id]', params: { id: file.id } })} style={{ flex: 1 }} />
+          </View>
+        </View>
       )}
     </View>
   );
@@ -145,10 +160,15 @@ export default function Player() {
 const styles = StyleSheet.create({
   screen: { flex: 1, backgroundColor: '#000' },
   top: { flexDirection: 'row', alignItems: 'center', gap: space.xs, paddingHorizontal: space.xs, paddingBottom: space.xs },
-  overlay: { position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, backgroundColor: 'rgba(0,0,0,0.72)', alignItems: 'center', justifyContent: 'center', gap: space.md, padding: space.xl },
+  center: { position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, alignItems: 'center', justifyContent: 'center', padding: space.xl },
+  controls: { position: 'absolute', left: 0, right: 0, bottom: 0, paddingHorizontal: space.sm, paddingBottom: space.sm },
+  buttons: { flexDirection: 'row', alignItems: 'center' },
+  seekRow: { flexDirection: 'row', alignItems: 'center', gap: space.sm, paddingHorizontal: space.sm },
+  time: { minWidth: 48, textAlign: 'center', fontVariant: ['tabular-nums'] },
+  track: { flex: 1, height: 32, justifyContent: 'center' },
+  rail: { height: 4, borderRadius: 2, backgroundColor: 'rgba(250,250,250,0.3)', overflow: 'hidden' },
+  fill: { height: 4, backgroundColor: W },
+  knob: { position: 'absolute', width: 14, height: 14, borderRadius: 7, marginLeft: -7, backgroundColor: W },
   info: { padding: space.lg, gap: space.md },
-  resume: { flexDirection: 'row', alignItems: 'center', backgroundColor: '#181818', borderRadius: radius.sm, paddingLeft: space.lg },
-  startOver: { flexDirection: 'row', alignItems: 'center', gap: space.xs, minHeight: 48, paddingHorizontal: space.lg },
-  badges: { flexDirection: 'row', flexWrap: 'wrap', gap: space.sm },
-  badge: { flexDirection: 'row', alignItems: 'center', gap: space.xs, backgroundColor: 'rgba(225,29,72,0.14)', paddingHorizontal: space.md, paddingVertical: space.xs, borderRadius: radius.pill },
+  actions: { flexDirection: 'row', gap: space.sm },
 });

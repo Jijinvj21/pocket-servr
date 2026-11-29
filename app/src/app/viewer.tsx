@@ -1,20 +1,21 @@
 import { Image } from 'expo-image';
 import { router } from 'expo-router';
-import { Info, Share2, X } from 'lucide-react-native';
+import { Download, Info, Share2, X } from 'lucide-react-native';
 import { useCallback, useState } from 'react';
-import { ActivityIndicator, FlatList, StyleSheet, useWindowDimensions, View } from 'react-native';
+import { FlatList, StyleSheet, useWindowDimensions, View } from 'react-native';
 import { GestureDetector, usePanGesture, usePinchGesture, useSimultaneousGestures, useTapGesture } from 'react-native-gesture-handler';
 import Animated, { ReduceMotion, runOnJS, useAnimatedStyle, useSharedValue, withSpring } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { Glass } from '@/components/Glass';
 import { AppText, IconButton } from '@/components/ui';
-import { imageSource } from '@/lib/api';
-import { shareFile } from '@/lib/download';
+import { thumbUrl } from '@/lib/api';
+import { downloadFile, shareFile } from '@/lib/download';
 import { fmtBytes } from '@/lib/format';
 import { useViewer } from '@/lib/open';
 import type { MediaFile } from '@/lib/types';
-import { motion, space } from '@/theme/tokens';
+import { space } from '@/theme/tokens';
 
-const spring = { ...motion.sheetSpring, reduceMotion: ReduceMotion.System };
+const spring = { damping: 20, stiffness: 220, reduceMotion: ReduceMotion.System }; // zoom follows the gesture
 
 /** Full-screen photos: swipe between them, pinch or double-tap to zoom, pan when zoomed. */
 export default function Viewer() {
@@ -23,9 +24,7 @@ export default function Viewer() {
   const { width, height } = useWindowDimensions();
   const [i, setI] = useState(index);
   const [zoomed, setZoomed] = useState(false);
-  const [sharing, setSharing] = useState(false);
   const f = items[i];
-  const share = async () => { if (!f) return; setSharing(true); try { await shareFile(f); } finally { setSharing(false); } };
 
   return (
     <View style={styles.screen}>
@@ -36,21 +35,22 @@ export default function Viewer() {
         scrollEnabled={!zoomed}
         initialScrollIndex={index}
         getItemLayout={(_, n) => ({ length: width, offset: width * n, index: n })}
-        keyExtractor={(x) => String(x.id)}
+        keyExtractor={(x) => x.id}
         showsHorizontalScrollIndicator={false}
         windowSize={3}
         onMomentumScrollEnd={(e) => setI(Math.round(e.nativeEvent.contentOffset.x / width))}
         renderItem={({ item }) => <Zoomable file={item} width={width} height={height} onZoom={setZoomed} />}
       />
-      <View style={[styles.bar, { paddingTop: insets.top + space.xs }]}>
+      <Glass radius={0} style={[styles.bar, { paddingTop: insets.top + space.xs }]}>
         <IconButton icon={X} label="Close" color="#fff" onPress={() => router.back()} />
         <View style={{ flex: 1 }}>
           <AppText variant="captionStrong" color="#fff" numberOfLines={1}>{f?.name}</AppText>
           <AppText variant="caption" color="#CBD5E1">{i + 1} / {items.length}{f ? ` · ${fmtBytes(f.size)}` : ''}</AppText>
         </View>
-        {f && <IconButton icon={Info} label="Details" color="#fff" onPress={() => router.push({ pathname: '/info/[id]', params: { id: String(f.id) } })} />}
-        {sharing ? <ActivityIndicator color="#fff" style={{ width: 48 }} /> : <IconButton icon={Share2} label="Save or share" color="#fff" onPress={share} />}
-      </View>
+        {f && <IconButton icon={Info} label="Details" color="#fff" onPress={() => router.push({ pathname: '/info/[id]', params: { id: f.id } })} />}
+        {f && <IconButton icon={Share2} label="Share" color="#fff" onPress={() => shareFile(f)} />}
+        {f && <IconButton icon={Download} label="Download to this phone" color="#fff" onPress={() => downloadFile(f)} />}
+      </Glass>
     </View>
   );
 }
@@ -96,7 +96,7 @@ function Zoomable({ file, width, height, onZoom }: { file: MediaFile; width: num
   return (
     <GestureDetector gesture={gesture}>
       <Animated.View style={[{ width, height }, style]} accessible accessibilityRole="image" accessibilityLabel={file.name} accessibilityHint="Double-tap to zoom">
-        <Image source={imageSource(file)} style={StyleSheet.absoluteFill} contentFit="contain" transition={150} recyclingKey={String(file.id)} />
+        <Image source={{ uri: thumbUrl(file.id, 2048) }} placeholder={{ uri: thumbUrl(file.id) }} style={StyleSheet.absoluteFill} contentFit="contain" recyclingKey={file.id} />
       </Animated.View>
     </GestureDetector>
   );
@@ -104,5 +104,5 @@ function Zoomable({ file, width, height, onZoom }: { file: MediaFile; width: num
 
 const styles = StyleSheet.create({
   screen: { flex: 1, backgroundColor: '#000' },
-  bar: { position: 'absolute', top: 0, left: 0, right: 0, flexDirection: 'row', alignItems: 'center', gap: space.xs, paddingHorizontal: space.xs, paddingBottom: space.sm, backgroundColor: 'rgba(0,0,0,0.45)' },
+  bar: { position: 'absolute', top: 0, left: 0, right: 0, flexDirection: 'row', alignItems: 'center', gap: space.xs, paddingHorizontal: space.xs, paddingBottom: space.sm },
 });

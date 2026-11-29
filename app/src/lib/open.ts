@@ -13,11 +13,11 @@ export function openFile(file: MediaFile, list: MediaFile[] = [file]) {
     useViewer.setState({ items, index: Math.max(0, items.findIndex((f) => f.id === file.id)) });
     router.push('/viewer');
   } else if (file.kind === 'video') {
-    router.push({ pathname: '/player/[id]', params: { id: String(file.id) } });
+    router.push({ pathname: '/player/[id]', params: { id: file.id } });
   } else if (file.kind === 'audio') {
     const tracks = list.filter((f) => f.kind === 'audio');
     useAudio.getState().playQueue(tracks, Math.max(0, tracks.findIndex((f) => f.id === file.id)));
   } else {
-    router.push({ pathname: '/doc/[id]', params: { id: String(file.id) } });
+    router.push({ pathname: '/doc/[id]', params: { id: file.id } });
   }
 }
