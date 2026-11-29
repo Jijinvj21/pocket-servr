@@ -20,7 +20,7 @@ import { onboardingPage } from './onboarding.js';
 let certs = await ensureCerts();
 let ip = certs.ip;
 const appUrl = () => `https://${ip}:${config.httpsPort}/`;
-const onboardingUrl = () => `http://${ip}:${config.httpPort}/`;
+const onboardingUrl = () => `http://${ip}:${config.httpPort}/`; // full app on the LAN (plain HTTP)
 
 // ---- HTTPS app ----------------------------------------------------------------------
 
@@ -33,7 +33,7 @@ app.use((req, res, next) => {
   res.setHeader('Referrer-Policy', 'no-referrer');
   res.setHeader('X-Frame-Options', 'DENY');
   res.setHeader('Content-Security-Policy', "default-src 'self'; img-src 'self' data: blob:; media-src 'self' blob:; " +
-    "script-src 'self'; style-src 'self' 'unsafe-inline'; worker-src 'self' blob:; connect-src 'self' wss:; frame-ancestors 'none'; base-uri 'none'; form-action 'self'");
+    "script-src 'self'; style-src 'self' 'unsafe-inline'; worker-src 'self' blob:; connect-src 'self' ws: wss:; frame-ancestors 'none'; base-uri 'none'; form-action 'self'");
   next();
 });
 app.use(express.json({ limit: '16kb' }));
@@ -54,6 +54,7 @@ app.get('/api/server', (req, res) => res.json({ id: SERVER_ID, name: config.serv
 app.get('/api/me', auth.me);
 app.post('/api/setup', wrap(auth.setup));
 app.post('/api/pair', wrap(auth.login));
+app.post('/api/join', auth.joinWithCode); // QR code join
 app.post('/api/logout', auth.logout);
 app.get('/ca.crt', sendCa);
 
@@ -249,8 +250,10 @@ api.delete('/devices/:id', auth.requireOwner, (req, res) => res.json({ ok: auth.
 api.post('/pin', auth.requireOwner, wrap(auth.changePin));
 // Invite: the address the owner is using right now (LAN or public ngrok) as a QR code.
 api.get('/invite', auth.requireOwner, wrap(async (req, res) => {
-  const url = `https://${req.headers.host}/`;
-  res.json({ url, qr: await QRCode.toString(url, { type: 'svg', margin: 1 }) });
+  // The QR opens the app/website on this Wi-Fi and joins without typing the PIN.
+  const inv = auth.currentInvite();
+  const url = `http://${ip}:${config.httpPort}/join?code=${inv.code}`;
+  res.json({ url, expiresAt: inv.expiresAt, qr: await QRCode.toString(url, { type: 'svg', margin: 1, errorCorrectionLevel: 'M' }) });
 }));
 api.post('/library/rescan', auth.requireOwner, (req, res) => { rescan(); res.json({ ok: true }); });
 api.get('/certificate', (req, res) => res.json({ fingerprint: caFingerprint(), onboarding: onboardingUrl(), app: appUrl() }));
@@ -306,13 +309,13 @@ const onboarding = http.createServer((req, res) => {
     res.writeHead(200, { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store' });
     return res.end(am[2] === 'agent.js' ? fs.readFileSync(AGENT_JS) : agentInstaller(ip, config.httpPort, AGENT_TOKEN));
   }
-  if (url.pathname === '/') {
+  if (url.pathname === '/setup') {
     res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-cache', 'Content-Security-Policy': "default-src 'none'; style-src 'unsafe-inline'; img-src data:" });
     return res.end(onboardingPage({ name: config.serverName, appUrl: appUrl(), fingerprint: caFingerprint() }));
   }
-  res.writeHead(302, { Location: appUrl().replace(/\/$/, '') + url.pathname });
-  res.end();
+  app(req, res); // the full app on plain HTTP (same Wi-Fi only; lanOnly still applies)
 });
+attachWebSocket(onboarding, () => ip);
 onboarding.listen(config.httpPort, '0.0.0.0', () => console.log(`[pms] setup ${onboardingUrl()}`));
 
 // Local admin socket for the `pms` CLI (Termux user only: 0600, not reachable from the network).

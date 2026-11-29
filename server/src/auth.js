@@ -112,8 +112,10 @@ function readToken(req) {
   }
   return null;
 }
-const setCookie = (res, token) => res.setHeader('Set-Cookie', `${COOKIE}=${token}; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age=${400 * 86400}`);
-const clearCookie = (res) => res.setHeader('Set-Cookie', `${COOKIE}=; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age=0`);
+// Secure only over HTTPS: on the plain-HTTP LAN address a Secure cookie would never be stored.
+const secureFlag = (req) => (req.socket.encrypted ? '; Secure' : '');
+const setCookie = (req, res, token) => res.setHeader('Set-Cookie', `${COOKIE}=${token}; Path=/; HttpOnly${secureFlag(req)}; SameSite=Strict; Max-Age=${400 * 86400}`);
+const clearCookie = (req, res) => res.setHeader('Set-Cookie', `${COOKIE}=; Path=/; HttpOnly${secureFlag(req)}; SameSite=Strict; Max-Age=0`);
 
 export function deviceFromRequest(req) {
   const token = readToken(req);
@@ -149,7 +151,7 @@ function signIn(req, res, role) {
   const name = String(req.body?.name || '').trim().slice(0, 40) || 'Device';
   const told = String(req.headers['x-pms-platform'] || ''); // native apps say what they are (their UA is just okhttp/CFNetwork)
   q.insert.run(id, name, ['android', 'ios'].includes(told) ? told : platformOf(ua), role, sha256(token), Date.now(), Date.now(), clientIp(req), ua);
-  setCookie(res, token);
+  setCookie(req, res, token);
   bus.emit('devices');
   const app = req.headers['x-pms-client'] === 'app'; // only native apps get the token in the body
   res.json({ device: publicDevice(q.byId.get(id)), ...(app ? { token } : {}) });
@@ -174,7 +176,8 @@ export function requireOwner(req, res, next) {
 export function sameOrigin(req, res, next) {
   if (req.method === 'GET' || req.method === 'HEAD') return next();
   const origin = req.headers.origin;
-  if (origin && origin !== `https://${req.headers.host}`) return res.status(403).json({ error: 'bad_origin' });
+  const own = `${req.socket.encrypted ? 'https' : 'http'}://${req.headers.host}`;
+  if (origin && origin !== own) return res.status(403).json({ error: 'bad_origin' });
   next();
 }
 
@@ -203,6 +206,28 @@ export async function login(req, res) {
     return res.status(400).json({ error: 'wrong_pin' });
   }
   signIn(req, res, hasOwner() ? 'member' : 'owner');
+}
+
+// ---- QR join (like Xender): a random join code, separate from the PIN, rotated every 10 min ----
+const INVITE_TTL = 10 * 60_000;
+let invite = null;
+export function currentInvite() {
+  if (!invite || Date.now() > invite.expiresAt) invite = { code: crypto.randomBytes(18).toString('base64url'), expiresAt: Date.now() + INVITE_TTL };
+  return invite;
+}
+const resetInvite = () => { invite = null; };
+
+/** Join by scanning the host's QR code (no PIN typing). Same rate limits as the PIN. */
+export function joinWithCode(req, res) {
+  const ip = clientIp(req);
+  const block = blocked(ip);
+  if (block) return res.status(429).json({ error: block });
+  if (!pinIsSet() || !hasOwner()) return res.status(409).json({ error: 'no_pin' });
+  const code = String(req.body?.code || '');
+  const cur = currentInvite();
+  const ok = code.length === cur.code.length && crypto.timingSafeEqual(Buffer.from(code), Buffer.from(cur.code));
+  if (!ok) { failed(ip); return res.status(400).json({ error: 'bad_code' }); }
+  signIn(req, res, 'member');
 }
 
 /** Owner: change the PIN, optionally signing out every other device. */
@@ -235,10 +260,11 @@ export function logout(req, res) {
     revoked = q.others.all(d.id).map((x) => x.id);
     q.removeAll.run();
     q.clearPin.run();
+    resetInvite(); // old QR codes stop working with the session
     console.log(`[auth] host ended the session: ${revoked.length} other device(s) signed out, PIN cleared`);
     bus.emit('session', 'ended'); // shared copies are deleted
   } else if (d) q.removeSelf.run(d.id);
-  clearCookie(res);
+  clearCookie(req, res);
   bus.emit('devices', { revoked });
   res.json({ ok: true, ended });
 }

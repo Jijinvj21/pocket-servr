@@ -94,7 +94,8 @@ export function attachWebSocket(server, getIp) {
   server.on('upgrade', (req, socket, head) => {
     const url = new URL(req.url, 'https://x');
     const device = deviceFromRequest(req);
-    const originOk = !req.headers.origin || req.headers.origin === `https://${req.headers.host}`;
+    const scheme = req.socket.encrypted ? 'https' : 'http';
+    const originOk = !req.headers.origin || req.headers.origin === `${scheme}://${req.headers.host}`;
     if (url.pathname !== '/ws' || !isPrivateIp(req.socket.remoteAddress) || !originOk || !device) {
       socket.write('HTTP/1.1 401 Unauthorized\r\n\r\n');
       return socket.destroy();

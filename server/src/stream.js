@@ -113,7 +113,7 @@ export function masterPlaylist(s, subtitles) {
   const lines = ['#EXTM3U', '#EXT-X-VERSION:3'];
   for (const t of subtitles) {
     const name = t.label.replace(/"/g, "'");
-    lines.push(`#EXT-X-MEDIA:TYPE=SUBTITLES,GROUP-ID="subs",NAME="${name}",LANGUAGE="${t.lang || 'und'}",DEFAULT=${t.default ? 'YES' : 'NO'},AUTOSELECT=YES,URI="sub-${encodeURIComponent(t.id)}.m3u8"`);
+    lines.push(`#EXT-X-MEDIA:TYPE=SUBTITLES,GROUP-ID="subs",NAME="${name}",LANGUAGE="${t.lang || 'und'}",DEFAULT=NO,AUTOSELECT=NO,URI="sub-${encodeURIComponent(t.id)}.m3u8"`);
   }
   const bw = Math.round(Math.max(s.info.bitrate || 0, 1_500_000) * 1.1);
   const codecs = s.audioOnly ? '' : ',CODECS="avc1.640028,mp4a.40.2"';

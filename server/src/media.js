@@ -39,6 +39,18 @@ function limiter(concurrency) {
   return (fn) => new Promise((resolve, reject) => { queue.push({ fn, resolve, reject }); next(); });
 }
 const thumbQueue = limiter(1);
+const remoteQueue = limiter(4);
+const isRemote = (abs) => abs.startsWith('http://') && abs.includes('/file?');
+
+/** JPEG from the host app's /thumb endpoint (fast: the phone makes it locally), or null. */
+async function hostThumb(abs, size) {
+  try {
+    const r = await fetch(`${abs.replace('/file?', '/thumb?')}&size=${size}`, { signal: AbortSignal.timeout(20_000) });
+    if (!r.ok) return null;
+    const buf = Buffer.from(await r.arrayBuffer());
+    return buf.length ? buf : null;
+  } catch { return null; }
+}
 const heavyQueue = limiter(1);
 const inflight = new Map();
 const once = (key, fn) => {
@@ -144,7 +156,14 @@ async function jpeg(args) {
 
 /** JPEG Buffer, or null when the file has no picture. */
 export function thumbnail(file, abs) {
-  return once(`thumb:${file.id}`, () => thumbQueue(async () => {
+  if (isRemote(abs)) {
+    return once(`thumb:${file.id}`, () => remoteQueue(async () => (await hostThumb(abs, 480)) || thumbQueue(() => ffmpegThumb(file, abs))));
+  }
+  return once(`thumb:${file.id}`, () => thumbQueue(() => ffmpegThumb(file, abs)));
+}
+
+function ffmpegThumb(file, abs) {
+  return (async () => {
     const scale = 'scale=480:480:force_original_aspect_ratio=decrease';
     if (file.kind === 'image') return jpeg(['-i', abs, '-vf', scale, '-q:v', '4']);
     if (file.kind === 'video') {
@@ -154,12 +173,14 @@ export function thumbnail(file, abs) {
     }
     if (file.kind === 'audio') return jpeg(['-i', abs, '-an', '-vf', scale, '-q:v', '4']); // embedded cover art
     return null;
-  }));
+  })();
 }
 
 /** Large JPEG Buffer for formats a browser may not display (HEIC/HEIF/TIFF/BMP). */
 export function preview(file, abs) {
-  return once(`preview:${file.id}`, () => thumbQueue(() => jpeg(['-i', abs, '-vf', 'scale=2048:2048:force_original_aspect_ratio=decrease', '-q:v', '3'])));
+  const viaFfmpeg = () => thumbQueue(() => jpeg(['-i', abs, '-vf', 'scale=2048:2048:force_original_aspect_ratio=decrease', '-q:v', '3']));
+  if (isRemote(abs)) return once(`preview:${file.id}`, () => remoteQueue(async () => (await hostThumb(abs, 2048)) || viaFfmpeg()));
+  return once(`preview:${file.id}`, viaFfmpeg);
 }
 
 // ---- subtitles ----------------------------------------------------------------------
