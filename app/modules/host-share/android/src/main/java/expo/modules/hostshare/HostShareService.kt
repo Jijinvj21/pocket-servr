@@ -60,7 +60,7 @@ class HostShareService : Service() {
     }
     val serverPort = intent?.getIntExtra(EXTRA_SERVER_PORT, 8088) ?: 8088
     val port = intent?.getIntExtra(EXTRA_PORT, 8777) ?: 8777
-    val name = intent?.getStringExtra(EXTRA_NAME) ?: "Android phone"
+    val phoneName = intent?.getStringExtra(EXTRA_NAME) ?: "Android phone"
 
     goForeground()
     stopWork()
@@ -68,10 +68,10 @@ class HostShareService : Service() {
     server = FileServer(port, token, root).also { it.start() }
     heartbeat = Thread {
       while (!Thread.currentThread().isInterrupted) {
-        beat(host, serverPort, token, port, name, root.path)
+        beat(host, serverPort, token, port, phoneName, root.path)
         try { Thread.sleep(20_000) } catch (e: InterruptedException) { break }
       }
-    }.apply { isDaemon = true; name = "pms-heartbeat"; start() }
+    }.apply { isDaemon = true; this.name = "pms-heartbeat"; start() }
     acquireLocks()
     running = true
     return START_REDELIVER_INTENT // if Android kills us, restart with the same settings
