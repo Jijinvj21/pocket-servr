@@ -1,10 +1,11 @@
 import { Inter_400Regular, Inter_600SemiBold, useFonts } from '@expo-google-fonts/inter';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { Stack } from 'expo-router';
+import { Stack, type ErrorBoundaryProps } from 'expo-router';
 import * as SplashScreen from 'expo-splash-screen';
 import { StatusBar } from 'expo-status-bar';
 import * as SystemUI from 'expo-system-ui';
 import { useEffect } from 'react';
+import { Pressable, ScrollView, Text } from 'react-native';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { Toast } from '@/components/Toast';
@@ -72,5 +73,18 @@ function Root() {
       </Stack>
       <Toast />
     </>
+  );
+}
+
+/** Shown instead of closing the app when a screen throws: the message helps fix the bug. */
+export function ErrorBoundary({ error, retry }: ErrorBoundaryProps) {
+  return (
+    <ScrollView style={{ flex: 1, backgroundColor: '#000' }} contentContainerStyle={{ padding: 24, paddingTop: 72, gap: 16 }}>
+      <Text style={{ color: '#FAFAFA', fontSize: 22, fontWeight: '600' }}>Something went wrong</Text>
+      <Text selectable style={{ color: '#A3A3A3', fontSize: 13, fontFamily: 'monospace' }}>{String(error?.stack || error?.message || error)}</Text>
+      <Pressable onPress={retry} style={{ backgroundColor: '#FAFAFA', borderRadius: 12, padding: 14, alignItems: 'center' }} accessibilityRole="button">
+        <Text style={{ color: '#0A0A0A', fontWeight: '600' }}>Try again</Text>
+      </Pressable>
+    </ScrollView>
   );
 }
