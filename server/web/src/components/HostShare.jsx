@@ -29,7 +29,10 @@ export function HostShareCard() {
           <button disabled={busy} onClick={toggle} className={`${a.sharing ? "btn-danger" : "btn-primary"} mt-4 w-full py-3`}>{a.sharing ? "Stop sharing" : "Share this phone"}</button>
         </>
       ) : (
-        <p className="muted mt-2 flex gap-2 text-sm"><Usb className="size-4 shrink-0 translate-y-0.5" />This phone is not set up as a host yet. It needs the Pocket Media helper (one-time setup over a USB cable). When the helper is running, the Share button appears here.</p>
+        <div className="mt-2 space-y-3">
+          <p className="muted flex gap-2 text-sm"><Usb className="size-4 shrink-0 translate-y-0.5" />Sharing a phone's own files works in the Pocket Media Android app (a website can't read a phone's storage).</p>
+          <a className="btn-primary w-full py-3" href="https://github.com/Jijinvj21/pocket-servr/releases/tag/android-latest" target="_blank" rel="noreferrer">Get the Android app</a>
+        </div>
       )}
       {error && <p className="mt-2 text-sm text-red-500">{error}</p>}
     </section>

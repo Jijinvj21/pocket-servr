@@ -1,0 +1,77 @@
+name: iOS (unsigned IPA)
+
+on:
+  push:
+    branches: [main]
+    paths: ['app/**', '.github/workflows/ios.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: ios-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: macos-latest
+    timeout-minutes: 90
+    defaults:
+      run:
+        working-directory: app
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: oven-sh/setup-bun@v2
+
+      - name: Install dependencies (bun)
+        run: bun install --frozen-lockfile
+
+      - name: Build number = run number
+        run: bun -e 'const f="app.json";const j=JSON.parse(await Bun.file(f).text());j.expo.ios.buildNumber=String(process.env.GITHUB_RUN_NUMBER);await Bun.write(f,JSON.stringify(j,null,2))'
+
+      - name: Generate native project
+        run: bunx expo prebuild --platform ios --no-install --clean
+
+      - uses: actions/cache@v4
+        with:
+          path: app/ios/Pods
+          key: pods-${{ runner.os }}-${{ hashFiles('app/bun.lock') }}
+
+      - name: Install pods
+        working-directory: app/ios
+        run: pod install
+
+      # Apple only allows installing apps signed with an Apple account, so this IPA is unsigned:
+      # sign it with your Apple ID (e.g. a sideload tool) or add signing secrets later.
+      - name: Build (unsigned)
+        working-directory: app/ios
+        run: |
+          set -o pipefail
+          xcodebuild -workspace PocketMedia.xcworkspace -scheme PocketMedia -configuration Release \
+            -sdk iphoneos -destination 'generic/platform=iOS' -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" build | tail -n 40
+
+      - name: Package IPA
+        working-directory: app/ios
+        run: |
+          mkdir -p Payload
+          cp -R build/Build/Products/Release-iphoneos/PocketMedia.app Payload/
+          zip -qry ../../PocketMedia-unsigned.ipa Payload
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: PocketMedia-ios-${{ github.run_number }}
+          path: PocketMedia-unsigned.ipa
+
+      - name: Publish to the "ios-latest" release
+        working-directory: .
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release delete ios-latest --yes --cleanup-tag || true
+          gh release create ios-latest PocketMedia-unsigned.ipa \
+            --title "Pocket Media for iOS (unsigned, build ${{ github.run_number }})" \
+            --notes "Unsigned IPA built from ${{ github.sha }}. iOS requires signing with an Apple ID before installing (sideload tool or Apple Developer account)." \
+            --prerelease
