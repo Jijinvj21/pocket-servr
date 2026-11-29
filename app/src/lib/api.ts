@@ -1,3 +1,4 @@
+import { Platform } from 'react-native';
 import { useSession } from './session';
 
 export class ApiError extends Error {
@@ -11,6 +12,7 @@ export function authHeaders(): Record<string, string> {
     ...(token ? { Authorization: `Bearer ${token}` } : {}),
     'ngrok-skip-browser-warning': '1',
     'X-PMS-Client': 'app',
+    'X-PMS-Platform': Platform.OS,
   };
 }
 

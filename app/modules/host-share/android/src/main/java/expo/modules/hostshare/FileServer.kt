@@ -1,5 +1,7 @@
 package expo.modules.hostshare
 
+import android.media.MediaExtractor
+import android.media.MediaFormat
 import android.os.StatFs
 import android.webkit.MimeTypeMap
 import org.json.JSONArray
@@ -22,6 +24,9 @@ import kotlin.concurrent.thread
  *   GET /list            -> [[relPath, size, mtimeMs], ...] of the phone's shared storage
  *   GET /file?rel=...    -> file bytes, with Range support (video seeking)
  *   GET /stat            -> {name, storage}
+ *   GET /keyframes?rel=  -> keyframe times (s) about every 6 s, from the container's seek index
+ *                           (MediaExtractor seeks: ~1-3 s for a long movie, instead of the server
+ *                           reading the whole file over Wi-Fi)
  * Only LAN/loopback clients presenting the secret token are answered; paths are confined to
  * the storage root (canonical path check), and nothing is ever written or deleted.
  */
@@ -74,6 +79,7 @@ class FileServer(private val port: Int, private val token: String, root: File) {
           "/list" -> json(out, list())
           "/file" -> file(out, method, query["rel"], headers["range"])
           "/stat" -> json(out, stat().toString())
+          "/keyframes" -> keyframes(out, query["rel"], query["step"]?.toDoubleOrNull() ?: 6.0)
           else -> status(out, 404)
         }
         out.flush()
@@ -140,10 +146,45 @@ class FileServer(private val port: Int, private val token: String, root: File) {
     return arr.toString().also { listCache = it; listAt = now }
   }
 
-  private fun file(out: OutputStream, method: String, rel: String?, range: String?) {
-    if (rel.isNullOrEmpty() || rel.contains('\u0000')) return status(out, 404)
+  /** File inside the shared root, or null (no ../, no symlink escape, must be a regular file). */
+  private fun resolve(rel: String?): File? {
+    if (rel.isNullOrEmpty() || rel.contains('\u0000')) return null
     val f = File(root, rel).canonicalFile
-    if (!f.path.startsWith(root.path + File.separator) || !f.isFile) return status(out, 404)
+    return if (f.path.startsWith(root.path + File.separator) && f.isFile) f else null
+  }
+
+  private fun keyframes(out: OutputStream, rel: String?, step: Double) {
+    val f = resolve(rel) ?: return status(out, 404)
+    val ex = MediaExtractor()
+    try {
+      ex.setDataSource(f.path)
+      val track = (0 until ex.trackCount).firstOrNull { ex.getTrackFormat(it).getString(MediaFormat.KEY_MIME)?.startsWith("video/") == true }
+        ?: return status(out, 404)
+      ex.selectTrack(track)
+      val format = ex.getTrackFormat(track)
+      val durationUs = if (format.containsKey(MediaFormat.KEY_DURATION)) format.getLong(MediaFormat.KEY_DURATION) else 0L
+      if (durationUs <= 0) return status(out, 404)
+      val stepUs = (step.coerceIn(1.0, 60.0) * 1_000_000).toLong()
+      val times = java.util.TreeSet<Long>()
+      var t = 0L
+      while (t < durationUs) {
+        ex.seekTo(t, MediaExtractor.SEEK_TO_NEXT_SYNC)
+        val sample = ex.sampleTime
+        if (sample < 0) break
+        times.add(sample)
+        t = maxOf(t + stepUs, sample + 1)
+      }
+      if (times.isEmpty()) return status(out, 404)
+      json(out, JSONArray(times.map { it / 1_000_000.0 }).toString())
+    } catch (e: Exception) {
+      status(out, 404) // container not supported by MediaExtractor: the server falls back to its own scan
+    } finally {
+      ex.release()
+    }
+  }
+
+  private fun file(out: OutputStream, method: String, rel: String?, range: String?) {
+    val f = resolve(rel) ?: return status(out, 404)
     val size = f.length()
     var start = 0L
     var end = size - 1

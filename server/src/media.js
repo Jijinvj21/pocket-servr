@@ -95,7 +95,28 @@ const putKf = db.prepare('INSERT OR REPLACE INTO keyframes (file_id, mtime, data
 export function keyframes(file, abs, startTime = 0) {
   const hit = getKf.get(file.id, file.mtime);
   if (hit) return Promise.resolve(Array.from(new Float64Array(new Uint8Array(hit.data).buffer)));
-  return once(`kf:${file.id}`, () => heavyQueue(() => new Promise((resolve, reject) => {
+  return once(`kf:${file.id}`, () => heavyQueue(async () => {
+    // Host phone files: ask the host app, which reads the container's seek index locally in a
+    // few seconds (instead of pulling the whole file over Wi-Fi, ~3 min for 1.7 GB).
+    if (abs.startsWith('http://') && abs.includes('/file?')) {
+      try {
+        const r = await fetch(abs.replace('/file?', '/keyframes?'), { signal: AbortSignal.timeout(90_000) });
+        if (r.ok) {
+          const list = (await r.json()).filter((t) => Number.isFinite(t)).map((t) => Math.round((t - startTime) * 1000) / 1000);
+          if (list.length) {
+            const sorted = [...new Set(list)].sort((a, b) => a - b);
+            putKf.run(file.id, file.mtime, new Uint8Array(new Float64Array(sorted).buffer));
+            return sorted;
+          }
+        }
+      } catch {}
+    }
+    return scanKeyframes(file, abs, startTime);
+  }));
+}
+
+function scanKeyframes(file, abs, startTime) {
+  return new Promise((resolve, reject) => {
     // Reads packet headers only (no decoding): ~17 s for a 1.7 GB movie on this phone.
     const p = spawn('ffprobe', ['-v', 'error', '-select_streams', 'v:0', '-show_entries', 'packet=pts_time,flags', '-of', 'csv=p=0', abs]);
     const times = [];
@@ -111,7 +132,7 @@ export function keyframes(file, abs, startTime = 0) {
       putKf.run(file.id, file.mtime, new Uint8Array(new Float64Array(sorted).buffer));
       resolve(sorted);
     });
-  })));
+  });
 }
 
 // ---- thumbnails & previews (in memory only) ---------------------------------------------

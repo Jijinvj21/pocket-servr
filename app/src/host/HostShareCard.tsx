@@ -1,4 +1,5 @@
 import { CircleCheck, FolderLock, Share2, Smartphone, Wifi } from 'lucide-react-native';
+import * as SecureStore from 'expo-secure-store';
 import { useEffect, useState } from 'react';
 import { AppState, PermissionsAndroid, Platform, StyleSheet, View } from 'react-native';
 import Animated, { FadeIn, ReduceMotion } from 'react-native-reanimated';
@@ -17,6 +18,7 @@ const model = () => String((Platform.constants as { Model?: string }).Model || '
 export function HostShareCard() {
   const { colors } = useTheme();
   const agent = useSession((s) => s.status?.host?.agent);
+  const scanning = useSession((s) => !!s.status?.scan.running);
   const [access, setAccess] = useState(HostShare.hasFileAccess());
   const [running, setRunning] = useState(HostShare.isRunning());
   const [busy, setBusy] = useState(false);
@@ -54,7 +56,11 @@ export function HostShareCard() {
     setBusy(true); setError(null);
     try {
       if (Number(Platform.Version) >= 33) await PermissionsAndroid.request('android.permission.POST_NOTIFICATIONS' as never).catch(() => {});
-      if (!HostShare.isIgnoringBatteryOptimizations()) HostShare.requestIgnoreBatteryOptimizations();
+      // Ask for the battery exemption once (not on every tap); it keeps sharing alive with the screen off.
+      if (!HostShare.isIgnoringBatteryOptimizations() && !(await SecureStore.getItemAsync('pms.askedBattery'))) {
+        await SecureStore.setItemAsync('pms.askedBattery', '1');
+        HostShare.requestIgnoreBatteryOptimizations();
+      }
       const creds = await api<{ token: string; server: string; port: number }>('/host/agent');
       HostShare.start({ token: creds.token, server: creds.server, serverPort: creds.port, name: model() });
       setRunning(true);
@@ -87,7 +93,7 @@ export function HostShareCard() {
       ) : (
         <>
           <AppText muted>{sharing
-            ? 'Everyone in this session can open this phone’s files right now, straight from the phone.'
+            ? scanning ? 'Indexing your files… they appear for everyone in a few seconds.' : 'Everyone in this session can open this phone’s files right now, straight from the phone.'
             : 'Let everyone in this session open this phone’s photos, videos and files. Nothing is uploaded or copied.'}</AppText>
           {storage && (
             <View style={styles.meta}>

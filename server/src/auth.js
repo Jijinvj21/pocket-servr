@@ -147,7 +147,8 @@ function signIn(req, res, role) {
   const id = crypto.randomUUID();
   const ua = String(req.headers['user-agent'] || '').slice(0, 300);
   const name = String(req.body?.name || '').trim().slice(0, 40) || 'Device';
-  q.insert.run(id, name, platformOf(ua), role, sha256(token), Date.now(), Date.now(), clientIp(req), ua);
+  const told = String(req.headers['x-pms-platform'] || ''); // native apps say what they are (their UA is just okhttp/CFNetwork)
+  q.insert.run(id, name, ['android', 'ios'].includes(told) ? told : platformOf(ua), role, sha256(token), Date.now(), Date.now(), clientIp(req), ua);
   setCookie(res, token);
   bus.emit('devices');
   const app = req.headers['x-pms-client'] === 'app'; // only native apps get the token in the body
