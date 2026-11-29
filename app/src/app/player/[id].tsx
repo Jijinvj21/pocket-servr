@@ -33,6 +33,7 @@ export default function Player() {
   const [attempt, setAttempt] = useState(0);
   const [resumed, setResumed] = useState(0);
   const lastSaved = useRef(0);
+  const pendingResume = useRef(0);
   const player = useVideoPlayer(null, (p) => {
     p.timeUpdateEventInterval = 5;
     p.staysActiveInBackground = true;
@@ -55,7 +56,7 @@ export default function Player() {
           contentType: hls ? 'hls' : 'auto',
           metadata: { title: file ? cleanName(file.name) : 'Pocket Media', artist: 'Pocket Media' },
         });
-        if (p.resume > 5 && p.resume < p.duration - 15) { player.currentTime = p.resume; setResumed(p.resume); }
+        pendingResume.current = p.resume > 5 && p.resume < p.duration - 15 ? p.resume : 0;
         player.play();
       })
       .catch((e) => !cancelled && setError(e?.status === 503 ? 'Another video is being converted on the server. Try again in a moment.' : 'This file couldn’t be prepared for playback.'));
@@ -79,7 +80,15 @@ export default function Player() {
     };
   }, [plan, id, player]);
 
-  useEffect(() => { if (status === 'error') setError('Playback failed. Check your connection and try again.'); }, [status]);
+  useEffect(() => {
+    if (status === 'error') setError('Playback failed. Check your connection and try again.');
+    // Seek only once the stream is ready (Android ignores seeks before that).
+    if (status === 'readyToPlay' && pendingResume.current) {
+      player.currentTime = pendingResume.current;
+      setResumed(pendingResume.current);
+      pendingResume.current = 0;
+    }
+  }, [status, player]);
 
   const mode = plan ? MODE[plan.mode] : null;
   const videoH = landscape ? height : Math.min((width * 9) / 16, height * 0.6);

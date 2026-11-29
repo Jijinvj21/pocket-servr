@@ -44,7 +44,9 @@ function Root() {
   // Who am I (role decides host-only controls) + server name; refreshed after every reconnect.
   useEffect(() => {
     if (!token) return;
-    api<{ device: Device }>('/me').then((r) => useSession.getState().set({ me: r.device })).catch(() => {});
+    api<{ device: Device }>('/me')
+      .then((r) => useSession.getState().set({ me: r.device }))
+      .catch((e) => { if (e?.status === 401) useSession.getState().signOut(); }); // session ended while the app was closed
     api<ServerInfo>('/server').then((info) => useSession.getState().set({ info })).catch(() => {});
   }, [token, epoch]);
 

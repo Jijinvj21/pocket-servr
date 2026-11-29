@@ -7,7 +7,9 @@ or any browser.
 - **Server** — `server/` (Node + Express, FFmpeg, runs in Termux on the server phone)
 - **App** — `app/` (Expo / React Native, Android + iOS, built by GitHub Actions)
 - **Docs** — [PRD](docs/PRD.md) · [Architecture](docs/ARCHITECTURE.md) · [Design](docs/DESIGN.md) ·
-  [Server install](docs/SERVER-INSTALL.md)
+  [App](docs/APP.md) · [Server install](docs/SERVER-INSTALL.md)
+- **Download** — [Android APK](https://github.com/Jijinvj21/pocket-servr/releases/tag/android-latest) ·
+  [iOS (unsigned)](https://github.com/Jijinvj21/pocket-servr/releases/tag/ios-latest) · web: the server’s ngrok URL
 
 ## Quick start (server phone, Termux)
 ```sh
